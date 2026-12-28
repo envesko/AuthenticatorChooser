@@ -150,6 +150,15 @@ await Staged("decorated Windows rows must select only the second row", prefer, [
 await Staged("wrapped phone and key also work by default", defaults, [nativeRows], "select 1");
 var keyLabel = Text("Security key");
 var wrappedKey = Group(keyLabel);
+var image = new LabelNode("Image", LabelRole.Image, null);
+var decoratedKey = ReadRow("2. Security key", image, keyLabel);
+await Expect(prefer, Model(SignIn, ReadRow("Security key"), decoratedKey));
+Check(decoratedKey == Key && ReadRow("2. Security key", keyLabel, image) == Key, "direct label with decorative image");
+Check(ReadRow("Security key", image) == Key, "exact row with only an image");
+Check(ReadRow("2. Security key", image, wrappedKey) == Key, "group with decorative sibling");
+Check(ReadRow("2. Security key", image, keyLabel, Text(phone)) == Other, "image does not mask conflicting text");
+Check(ReadRow("2. Security key", image, keyLabel, wrappedKey) == Other, "image does not mask competing group");
+Check(ReadRow("2. Security key", keyLabel, image with { Role = LabelRole.Other }) == Other, "image class alone is insufficient");
 Check(ReadRow("Security key") == Key && ReadRow("2. Security key", keyLabel) == Key, "exact row and direct label");
 Check(ReadRow("2. Schlüssel", Group(Text("Sicherheitsschlüssel"))) == Key, "exact localized group label");
 Check(ReadRow(phone, wrappedKey) == Other, "row and group disagree");

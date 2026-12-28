@@ -2,7 +2,7 @@ namespace AuthenticatorChooser;
 
 internal enum PickerKind { LegacySignIn, SignIn, SaveLocation }
 internal enum Choice { Other, Phone, Key }
-internal enum LabelRole { Text, Group, Other }
+internal enum LabelRole { Text, Group, Image, Other }
 
 // Exact, case-sensitive matches. The two sign-in titles coincide in some languages.
 internal sealed record PickerLabels(
@@ -23,14 +23,16 @@ internal sealed record PickerLabels(
     }
 
     public Choice ClassifyRow<T>(T row, Func<T, T[]> children, Func<T, (string ClassName, LabelRole Role)> describe, Func<T, string> name) {
-        var parts = children(row);
+        // Decorative UIA images do not supply labels. Keep every other sibling
+        // in the count so competing text and unknown containers remain ambiguous.
+        var parts = children(row).Select(child => (Node: child, Shape: describe(child)))
+            .Where(part => part.Shape.Role != LabelRole.Image).ToArray();
         if (parts.Length == 0) return Match(name(row));
         if (parts.Length != 1) return Choice.Other;
 
         // Build 26300 puts the label one level below this specific UIA group.
         // Read names only from the list item and a single verified text label.
-        var label = parts[0];
-        var shape = describe(label);
+        var (label, shape) = parts[0];
         if (shape is ("NamedContainerAutomationPeer", LabelRole.Group)) {
             var content = children(label);
             if (content.Length != 1) return Choice.Other;

@@ -107,6 +107,7 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
     private static (string ClassName, LabelRole Role) DescribeLabel(AutomationElement element) {
         var type = element.Current.ControlType;
         return (element.Current.ClassName, type == ControlType.Text ? LabelRole.Text :
+            type == ControlType.Image ? LabelRole.Image :
             type == ControlType.Group ? LabelRole.Group : LabelRole.Other);
     }
 
