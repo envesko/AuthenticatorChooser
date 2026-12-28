@@ -1,3 +1,4 @@
+// Modified by Envesko to detect a failed subscription and release only a live hook.
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -19,7 +20,10 @@ public partial class ShellHookImpl: Form, ShellHook {
 
     public ShellHookImpl() {
         subscriptionId = registerWindowMessage("SHELLHOOK");
-        registerShellHookWindow(Handle);
+        if (subscriptionId == 0 || !registerShellHookWindow(Handle)) {
+            Dispose();
+            throw new InvalidOperationException("Windows shell notifications unavailable");
+        }
     }
 
     protected override void WndProc(ref Message message) {
@@ -31,7 +35,7 @@ public partial class ShellHookImpl: Form, ShellHook {
     }
 
     protected override void Dispose(bool disposing) {
-        deregisterShellHookWindow(Handle);
+        if (disposing && IsHandleCreated) deregisterShellHookWindow(Handle);
         base.Dispose(disposing);
     }
 

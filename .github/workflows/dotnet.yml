@@ -1,42 +1,64 @@
+# Modified by Envesko for locked .NET 10 builds and offline chooser checks.
 name: .NET
 
 on:
   push:
     branches: [ master ]
+  pull_request:
+    branches: [ development, master ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    env:
-      ProjectName: AuthenticatorChooser
-
     runs-on: windows-latest
-
     strategy:
       matrix:
-        include:
-          - targetPlatform: win-x64
-          - targetPlatform: win-arm64
+        platform: [win-x64, win-arm64]
+    env:
+      PACKAGE_DIR: AuthenticatorChooser/bin/Release/net10.0-windows/${{ matrix.platform }}/publish/
 
     steps:
-    - name: Unfuck Git
-      run: git config set --global core.autocrlf false
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        persist-credentials: false
 
-    - name: Clone
-      uses: actions/checkout@v6
-        
+    - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      with:
+        global-json-file: global.json
+
     - name: Restore
-      run: dotnet restore --locked-mode
+      env:
+        WarningsAsErrors: 'NU1900;NU1903;NU1904;NU1905'
+      run: dotnet restore AuthenticatorChooser --locked-mode --configfile .github/nuget.config
 
     - name: Build
-      run: dotnet build ${{ env.ProjectName }} --no-restore --runtime ${{ matrix.targetPlatform }} --configuration Release --no-self-contained
+      run: dotnet build AuthenticatorChooser --no-restore -r ${{ matrix.platform }} -c Release
 
-    - name: Publish
-      run: dotnet publish ${{ env.ProjectName }} --no-build --runtime ${{ matrix.targetPlatform }} --configuration Release --no-self-contained -p:PublishSingleFile=true
+    - name: Offline chooser checks
+      if: matrix.platform == 'win-x64'
+      run: dotnet run --project Tests -c Release
+
+    - name: Package
+      run: dotnet publish AuthenticatorChooser --no-build -r ${{ matrix.platform }} -c Release
+
+    - name: Verify executable and notices
+      working-directory: ${{ env.PACKAGE_DIR }}
+      shell: bash
+      run: |
+        for file in AuthenticatorChooser.exe License.txt NOTICE.txt LGPL-2.1.txt; do
+          if [[ ! -f "$file" || ! -s "$file" ]]; then
+            echo "Missing or empty package file: $file" >&2
+            exit 1
+          fi
+        done
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v7
+      if: github.event_name != 'pull_request'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
-        name: ${{ env.ProjectName }}-${{ matrix.targetPlatform }}
-        path: ${{ env.ProjectName }}/bin/Release/net8.0-windows/${{ matrix.targetPlatform }}/publish/*.exe
+        name: AuthenticatorChooser-${{ matrix.platform }}
+        path: ${{ env.PACKAGE_DIR }}
         if-no-files-found: error

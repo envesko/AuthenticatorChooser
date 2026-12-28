@@ -1,3 +1,4 @@
+// Modified by Envesko for the tray lifecycle, safe logon registration and device-only options.
 using AuthenticatorChooser.WindowOpening;
 using AuthenticatorChooser.Windows11;
 using ManagedWinapi.Windows;
@@ -7,41 +8,33 @@ using Microsoft.Win32;
 using Microsoft.Win32.TaskScheduler;
 using NLog;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Windows.Forms;
-
-// ReSharper disable ClassNeverInstantiated.Global - it's actually instantiated by McMaster.Extensions.CommandLineUtils
-// ReSharper disable UnassignedGetOnlyAutoProperty - it's actually assigned by McMaster.Extensions.CommandLineUtils
 
 namespace AuthenticatorChooser;
 
 public class Startup {
+    private const string ProgramName = nameof(AuthenticatorChooser);
+    private static readonly string Version = Assembly.GetEntryAssembly()!.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
 
-    private const string PROGRAM_NAME = nameof(AuthenticatorChooser);
+    [Option(ChooserOptions.PreferKeyFlag, CommandOptionType.NoValue)]
+    public bool PreferKey { get; }
 
-    private static readonly string                  PROGRAM_VERSION = Assembly.GetEntryAssembly()!.GetName().Version!.ToString(3);
-    private static readonly CancellationTokenSource EXITING_TRIGGER = new();
-    public static readonly  CancellationToken       EXITING         = EXITING_TRIGGER.Token;
-    private static readonly WindowsIdentity         CURRENT_USER    = WindowsIdentity.GetCurrent();
+    [Option(ChooserOptions.SaveFlag, CommandOptionType.NoValue)]
+    public bool ChooseSaveLocation { get; }
 
-    private static Logger? logger;
-
-    // #15
-    [Option("--skip-all-non-security-key-options", CommandOptionType.NoValue)]
-    public bool skipAllNonSecurityKeyOptions { get; }
-
-    // #30
-    [Option("--autosubmit-pin-length", CommandOptionType.SingleValue)]
-    public int? autosubmitPinLength { get; }
+    [Option(ChooserOptions.FastSignInFlag, CommandOptionType.NoValue)]
+    public bool FastSignIn { get; }
 
     [Option("--autostart-on-logon", CommandOptionType.NoValue)]
-    public bool autostartOnLogon { get; }
+    public bool AutostartOnLogon { get; }
 
     [Option("-l|--log", CommandOptionType.SingleOrNoValue)]
-    public (bool enabled, string? filename) log { get; }
+    public (bool enabled, string? filename) Log { get; }
 
     [Option(DefaultHelpOptionConvention.DefaultHelpTemplate, CommandOptionType.NoValue)]
-    public bool help { get; }
+    public bool Help { get; }
 
     [STAThread]
     public static int Main(string[] args) {
@@ -51,153 +44,132 @@ public class Startup {
             };
             app.Conventions.UseDefaultConventions();
             return app.Execute(args);
-        } catch (CommandParsingException e) {
-            MessageBox.Show(e.Message, $"{PROGRAM_NAME} {PROGRAM_VERSION}", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        } catch (CommandParsingException) {
+            MessageBox.Show("Unknown or invalid option. Run with --help for supported options.", ProgramName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
-        }
-    }
-
-    // ReSharper disable once UnusedMember.Global - it's actually invoked by McMaster.Extensions.CommandLineUtils
-    // ReSharper disable once InconsistentNaming - it must be named this, as dictated by McMaster.Extensions.CommandLineUtils, it's not my choice
-    public int OnExecute() {
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.EnableVisualStyles();
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-
-        Logging.initialize(log.enabled, log.filename);
-        logger = LogManager.GetLogger(typeof(Startup).FullName!);
-
-        try {
-            if (help) {
-                showUsage();
-                return 0;
-            }
-
-            if (autostartOnLogon && !registerAsStartupProgram()) {
-                return 1;
-            }
-
-            using Mutex singleInstanceLock = new(true, $@"Local\{PROGRAM_NAME}_{CURRENT_USER.User?.Value}", out bool isOnlyInstance);
-            CURRENT_USER.Dispose();
-            if (!isOnlyInstance) {
-                logger.Warn("Another instance of {program} is already running for this user, this instance is exiting now.", PROGRAM_NAME);
-                return 2;
-            }
-
-            try {
-                logger.Info("{name} {version} starting", PROGRAM_NAME, PROGRAM_VERSION);
-                OsVersion os = OsVersion.getCurrent();
-                logger.Info("Operating system is {name} {marketingVersion} {version} {arch}", os.name, os.marketingVersion, os.version, os.architecture);
-                logger.Info("{Locales are} {locales}", I18N.LOCALE_NAMES.Count == 1 ? "Locale is" : "Locales are", string.Join(", ", I18N.LOCALE_NAMES));
-
-                using WindowOpeningListener windowOpeningListener = new WindowOpeningListenerImpl();
-                WindowsSecurityKeyChooser   securityKeyChooser    = new(new ChooserOptions(skipAllNonSecurityKeyOptions, autosubmitPinLength));
-
-                windowOpeningListener.windowOpened += (_, window) => securityKeyChooser.chooseUsbSecurityKey(window);
-
-                foreach (SystemWindow fidoPromptWindow in SystemWindow.FilterToplevelWindows(securityKeyChooser.isFidoPromptWindow)) {
-                    securityKeyChooser.chooseUsbSecurityKey(fidoPromptWindow);
-                }
-
-                logger.Info("Waiting for Windows Security FIDO dialog boxes to open");
-
-                _ = I18N.getStrings(I18N.Key.SMARTPHONE); // ensure localization is loaded eagerly
-
-                Console.CancelKeyPress += (_, args) => {
-                    args.Cancel = true;
-                    EXITING_TRIGGER.Cancel();
-                    Application.Exit();
-                };
-
-                SystemEvents.SessionEnding += onWindowsLogoff;
-
-                Application.Run();
-            } finally {
-                singleInstanceLock.ReleaseMutex();
-            }
-
-            return 0;
-        } catch (Exception e) when (e is not OutOfMemoryException) {
-            logger.Error(e, "Uncaught exception");
-            MessageBox.Show($"Uncaught exception: {e}", PROGRAM_NAME, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        } catch (Exception ex) when (ex is not OutOfMemoryException) {
+            MessageBox.Show($"Could not start {ProgramName} ({ex.GetType().Name}).", ProgramName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         } finally {
             LogManager.Shutdown();
-            CURRENT_USER.Dispose();
         }
     }
 
-    private bool registerAsStartupProgram() {
+    // Invoked by McMaster.Extensions.CommandLineUtils.
+    public int OnExecute() {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.EnableVisualStyles();
+        if (Help) {
+            ShowUsage();
+            return 0;
+        }
+
+        Logging.initialize(Log.enabled, Log.filename);
+        var logger = LogManager.GetCurrentClassLogger();
+        var options = new ChooserOptions(PreferKey, ChooseSaveLocation, FastSignIn);
+        using var user = WindowsIdentity.GetCurrent();
+        string sid = user.User?.Value ?? throw new InvalidOperationException();
+        using var instance = new Mutex(true, $@"Local\{ProgramName}_{sid}", out bool first);
+        if (!first) {
+            MessageBox.Show("AuthenticatorChooser is already running. Exit it from the tray before changing options.", ProgramName);
+            return 2;
+        }
+
         try {
-            string domainAndUsername = CURRENT_USER.Name;
+            if (AutostartOnLogon && !RegisterStartup(options, user.Name, sid)) return 1;
 
-            TaskDefinition scheduledTask = TaskService.Instance.NewTask();
-            scheduledTask.RegistrationInfo.Author = "Ben Hutchison";
-            scheduledTask.RegistrationInfo.Date   = DateTime.Now;
-            scheduledTask.RegistrationInfo.Description =
-                $"{PROGRAM_NAME} is a background program that skips the phone pairing option and chooses the USB security key in Windows FIDO/WebAuthn prompts. \n\nThis scheduled task is necessary to start {PROGRAM_NAME} for you on login with elevated permissions, which are required to interact with the Windows 11 FIDO prompts beginning in January 2026. \n\nhttps://github.com/Aldaviva/{PROGRAM_NAME}";
-            scheduledTask.Principal.RunLevel                  = TaskRunLevel.Highest; // #44: CredentialUIBroker runs with UIAccess integrity level, which is higher than the default Medium level
-            scheduledTask.Settings.Enabled                    = true;
-            scheduledTask.Settings.ExecutionTimeLimit         = TimeSpan.Zero;
-            scheduledTask.Settings.DisallowStartIfOnBatteries = false;
-            scheduledTask.Settings.StopIfGoingOnBatteries     = false;
-            scheduledTask.Settings.Compatibility              = TaskCompatibility.V2_3;
-            scheduledTask.Actions.Add(Environment.ProcessPath!, skipAllNonSecurityKeyOptions ? "--skip-all-non-security-key-options" : null);
-            scheduledTask.Triggers.Add(new LogonTrigger { Enabled = true, UserId = domainAndUsername, Delay = TimeSpan.FromSeconds(15) });
-            TaskService.Instance.RootFolder.RegisterTaskDefinition($"{PROGRAM_NAME} \u2013 {Environment.UserName}", scheduledTask, TaskCreation.CreateOrUpdate, domainAndUsername, null,
-                TaskLogonType.InteractiveToken);
-
-            // #44: Remove the old 0.4.0 registry startup entry, which is no longer adequate. This removal avoids both starting twice and showing a UAC prompt on each login.
-            using RegistryKey? userRun = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
-            if (userRun is not null) {
-                try {
-                    userRun.DeleteValue(PROGRAM_NAME, true);
-                    logger!.Info("Removed old registry startup entry, which has now been replaced with a Scheduled Task.");
-                } catch (ArgumentException) {
-                    // value had already been removed from the registry before this execution
+            logger.Info("{0} {1} starting on {2} {3}", ProgramName, Version, RuntimeInformation.OSDescription, RuntimeInformation.OSArchitecture);
+            using var chooser = new WindowsSecurityKeyChooser(options);
+            using var tray = new ChooserTray(chooser);
+            using var listener = new WindowOpeningListenerImpl();
+            listener.windowOpened += chooser.OnWindowOpened;
+            if (options.FastSignIn) {
+                // The worker and the first picker share the same one-time initializer.
+                _ = System.Threading.Tasks.Task.Run(() => {
+                    try {
+                        _ = I18N.Labels;
+                    } catch (Exception ex) when (ex is not OutOfMemoryException) {
+                        logger.Warn("Unable to preload picker labels after {0}", ex.GetType().Name);
+                    }
+                });
+            }
+            SystemEvents.SessionEnding += EndSession;
+            try {
+                foreach (var window in SystemWindow.FilterToplevelWindows(WindowsSecurityKeyChooser.IsCandidate)) {
+                    chooser.OnWindowOpened(null, window);
                 }
+                Application.Run();
+            } finally {
+                _ = chooser.PauseAsync();
+                SystemEvents.SessionEnding -= EndSession;
+                listener.windowOpened -= chooser.OnWindowOpened;
             }
 
-            MessageBox.Show($"{PROGRAM_NAME} is now running in the background, and will also start automatically each time you log in to Windows.", PROGRAM_NAME, MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+            void EndSession(object sender, SessionEndingEventArgs args) {
+                _ = chooser.PauseAsync();
+                Application.Exit();
+            }
+            return 0;
+        } finally {
+            instance.ReleaseMutex();
+        }
+    }
+
+    private static bool RegisterStartup(ChooserOptions options, string account, string sid) {
+        try {
+            using var task = TaskService.Instance.NewTask();
+            task.RegistrationInfo.Author = "Envesko";
+            task.RegistrationInfo.Description = "Choose a security key in Windows passkey pickers. https://github.com/envesko/AuthenticatorChooser";
+            task.Principal.RunLevel = TaskRunLevel.Highest;
+            task.Settings.ExecutionTimeLimit = TimeSpan.Zero;
+            task.Settings.DisallowStartIfOnBatteries = false;
+            task.Settings.StopIfGoingOnBatteries = false;
+            task.Settings.Compatibility = TaskCompatibility.V2_3;
+            task.Actions.Add(Environment.ProcessPath!, options.StartupArguments);
+            task.Triggers.Add(new LogonTrigger { Enabled = true, UserId = account, Delay = TimeSpan.FromSeconds(15) });
+            using var registered = TaskService.Instance.RootFolder.RegisterTaskDefinition($"Envesko {ProgramName} - {sid}",
+                task, TaskCreation.CreateOrUpdate, account, null, TaskLogonType.InteractiveToken);
+            MessageBox.Show("Logon task saved for the current account. Look for AuthenticatorChooser in the tray.", ProgramName);
             return true;
-        } catch (Exception e) when (e is not OutOfMemoryException) {
-            MessageBox.Show($"Failed to register {PROGRAM_NAME} to start automatically on Windows logon: {e.GetType().Name} {e.Message}", PROGRAM_NAME, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        } catch (Exception ex) when (ex is not OutOfMemoryException) {
+            MessageBox.Show($"Could not register the logon task ({ex.GetType().Name}).", ProgramName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
 
-    private static void showUsage() {
-        string processFilename = Path.GetFileName(Environment.ProcessPath)!;
-        MessageBox.Show(
-            $"""
-            {processFilename}
-                Runs this program in the background, waiting for FIDO credential dialog boxes to open and choosing the Security Key option each time.
-              
-            {processFilename} --autostart-on-logon
-                Registers this program to start automatically every time the current user logs on to Windows, and also leaves it running in the background like the first example.
-                
-            {processFilename} --skip-all-non-security-key-options
-                Forces this program to choose the Security Key option even if there are other valid options, such as an already-paired phone or Windows Hello PIN or biometrics. By default, without this option, it will only choose the Security Key if the sole other option is pairing a new phone. This is an aggressive behavior, so if it skips an option you need, remember that you can hold Shift when the FIDO prompt appears to temporarily disable this program and manually choose a different option.
-                
-            {processFilename} --autosubmit-pin-length=$num
-                When Windows prompts you for the FIDO PIN for your USB security key, automatically submit the dialog once you have typed a PIN that is $num characters long (minimum 4), instead of you manually pressing Enter. Remember that enough consecutive incorrect submissions (8 on YubiKeys) will permanently block the security key until you reset it and lose all its FIDO credentials, so type with care. This will neither autosubmit PINs when registering a new FIDO credential, changing your PIN, or entering a Windows Hello PIN (which Windows autosubmits without this program's help).
-                
-            {processFilename} --log[=$filename]
-                Runs this program in the background like the first example, and logs debug messages to a text file. If you don't specify $filename, it goes to {Path.Combine(Environment.GetEnvironmentVariable("TEMP") ?? "%TEMP%", PROGRAM_NAME + ".log")}.
-              
-            {processFilename} --help
-                Shows this usage.
-                
-            For more information, see https://github.com/Aldaviva/{PROGRAM_NAME}.
-            Press Ctrl+C to copy this message.
-            """, $"{PROGRAM_NAME} {PROGRAM_VERSION} usage", MessageBoxButtons.OK, MessageBoxIcon.Information);
-    }
+    private static void ShowUsage() {
+        MessageBox.Show($"""
+            Chooses Security key when the only alternative is pairing a new phone.
+            Hold Shift before a picker opens to leave it alone. Right-click the tray icon
+            to pause, resume, show an open chooser, change remote warnings or exit.
+            While Pausing, current actions can finish. Resume is available once paused.
+            Show open chooser asks Windows to bring one picker forward, even without
+            a key option. It never selects or submits a choice.
 
-    private static void onWindowsLogoff(object sender, SessionEndingEventArgs args) {
-        logger?.Info("Exiting due to Windows session ending for {0}", args.Reason);
-        SystemEvents.SessionEnding -= onWindowsLogoff;
-        Application.Exit();
-    }
+            {ChooserOptions.PreferKeyFlag}
+                Prefer a unique key even with other providers in the picker.
 
+            {ChooserOptions.FastSignInFlag}
+                Check a ready modern phone-then-key sign-in list without the usual
+                delays. Options that appear later may be missed. Hold Shift first
+                to choose manually.
+
+            {ChooserOptions.SaveFlag}
+                Also choose the device in recognized save-location lists.
+                Confirmations, PIN entry and key touch always stay manual.
+
+            --autostart-on-logon
+                Save these chooser options for logon and run now. Use a protected
+                install directory such as Program Files. Exit any running copy first.
+
+            --log[=filename]
+                Log diagnostics for this run. Default file is %TEMP%\AuthenticatorChooser.log.
+
+            --help
+                Show this help.
+
+            https://github.com/envesko/AuthenticatorChooser
+            """, $"{ProgramName} {Version}", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
 }

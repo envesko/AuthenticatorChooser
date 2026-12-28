@@ -1,109 +1,129 @@
-<img src="AuthenticatorChooser/YubiKey.ico" height="24" alt="YubiKey 5 NFC USB-A" /> AuthenticatorChooser
-===
+# ![AuthenticatorChooser for Windows 11, an Envesko fork](.github/readme/authenticator-chooser.svg)
 
-[![Download count](https://img.shields.io/github/downloads/Aldaviva/AuthenticatorChooser/total?logo=github)](https://github.com/Aldaviva/AuthenticatorChooser/releases) [![Build status](https://img.shields.io/github/actions/workflow/status/Aldaviva/AuthenticatorChooser/dotnet.yml?branch=master&logo=github)](https://github.com/Aldaviva/AuthenticatorChooser/actions/workflows/dotnet.yml)
+<p align="center">
+  <a href="https://github.com/envesko/AuthenticatorChooser/actions/workflows/dotnet.yml"><img alt="Windows build" src="https://github.com/envesko/AuthenticatorChooser/actions/workflows/dotnet.yml/badge.svg"></a>
+  <a href="https://github.com/envesko/AuthenticatorChooser/releases"><img alt="Release asset downloads" src="https://badgen.net/github/assets-dl/envesko/AuthenticatorChooser/total?label=downloads&amp;labelColor=303841&amp;color=087f76"></a>
+  <a href="https://github.com/envesko/AuthenticatorChooser/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/envesko/AuthenticatorChooser?label=stars&amp;style=flat&amp;labelColor=303841&amp;color=27689b"></a>
+  <a href="https://dotnet.microsoft.com/en-us/download/dotnet/10.0"><img alt=".NET 10 Desktop Runtime" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&amp;logoColor=white&amp;labelColor=303841"></a>
+  <a href="License.txt"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-576679?labelColor=303841"></a>
+</p>
 
-*Background program that skips the phone pairing option and chooses the USB security key in Windows FIDO/WebAuthn prompts.*
+<p align="center">
+  <a href="https://github.com/envesko/AuthenticatorChooser/releases"><strong>Releases</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#start-at-sign-in">Start at sign-in</a> ·
+  <a href="#options">Options</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="Findings.md">Test results</a>
+</p>
 
-<!-- MarkdownTOC autolink="true" bracket="round" autoanchor="false" levels="1,2" -->
+<p align="center">
+  Originally created by <a href="https://github.com/Aldaviva">Ben Hutchison (Aldaviva)</a>.
+  <a href="https://github.com/Aldaviva/AuthenticatorChooser">Original project</a> ·
+  Fork maintained by <a href="https://envesko.com">Envesko</a>.
+</p>
 
-- [Problem](#problem)
-- [Solution](#solution)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Demo](#demo)
-- [Building](#building)
-- [Related](#related)
+## Quick start
 
-<!-- /MarkdownTOC -->
+Windows 11 still opens the passkey chooser. If it offers only a **Security key** and the option to pair a new phone, AuthenticatorChooser selects the key. You handle consent, PIN entry and touching the key. The app never reads or submits your PIN.
 
-## Problem
+To choose manually, hold <kbd>Shift</kbd> **before opening the picker** and keep it held until the choices appear.
 
-Windows can display a Windows Security credential prompt when requested by a program, such as a browser with WebAuthn. This allows you to authenticate using a FIDO authenticator, such as a USB security key or a passkey in your computer's TPM protected by a Windows Hello PIN or biometrics, like a fingerprint.
+1. Check [Releases](https://github.com/envesko/AuthenticatorChooser/releases) for a packaged build. If none is available, choose **Code > Download ZIP** on the branch displaying this guide. Extract the ZIP and follow [Build and check](#build-and-check).
+2. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) that matches the build. Keep the whole package together in an administrator-protected folder such as `C:\Program Files\AuthenticatorChooser`.
+3. Exit any other copy, then double-click `AuthenticatorChooser.exe`. Approve the Windows elevation prompt if you trust the build. Look for the tray icon in the notification area, including hidden icons.
+4. Plug in your security key and start a passkey sign-in. If the picker includes a paired phone, Windows Hello or another provider, the default settings leave the choice to you.
 
-In Windows 10 and 11 prior to 22H2 Moment 4 (September 2023), if the TPM contains the private key needed to authenticate to the relying party (like a website), Windows will prioritize prompting for the user's challenge (like a PIN or fingerprint) for this TPM authenticator first. Windows will still provide an option to choose a different authenticator (like a USB security key) with an additional click. Otherwise, if the TPM does not contain the required secret, Windows will immediately prompt you to insert a USB security key.
+The app runs with administrator privileges and does not enforce the install location. Anyone who can replace the executable could run code with those privileges.
 
-<p align="center"><img src=".github/images/usb-prompt.png" alt="usb security key prompt" width="456" /></p> 
+## Start at sign-in
 
-In Windows 11 [22H2 Moment 4](https://www.bleepingcomputer.com/news/microsoft/windows-11-moment-4-update-released-here-are-the-many-new-features/) (September 2023) and later (including [23H2](https://www.bleepingcomputer.com/news/microsoft/windows-11-23h2-new-features-in-the-windows-11-2023-update/)), this behavior changed to include the ability to pair with Android and iOS devices over Bluetooth to use their passkeys, which somewhat ameliorates the problem of passkeys not being portable outside their TPM. The behavior is unchanged if the Windows TPM contains the passkey. However, if the local TPM does not contain the passkey, an additional "Sign in with your passkey"/"Choose a passkey" step was added before you can use your USB security key.
+Exit the app from the tray first. Open PowerShell in the installation folder and run this as the Windows account that should use the app.
 
-Now it says "Choose a passkey," and you have to indicate whether you want to use an "iPhone, iPad, or Android device" or a "Security key." Choosing the USB security key requires one additional click or three additional keystrokes. It is impossible to opt out of this new prompt, even if you turn off Bluetooth, don't have an Android or iOS device, or never want to use it for FIDO authentication on your Windows computer. Windows does not remember the most recently used choice, either. You could disable your Bluetooth device in Device Manager, but this will also prevent you from using any other Bluetooth peripherals with your computer, such as Bluetooth mice, keyboards, headphones, and speakers.
-
-<p align="center"><img src=".github/images/authenticator-prompt.png" alt="authenticator prompt" width="456" /></p>
-
-## Solution
-
-This is a background program that runs headlessly in your Windows user session. It waits for Windows FIDO credential provider prompts to appear, then chooses the Security Key option for you automatically. From the user's perspective, the Bluetooth screen barely even appears before it's replaced with the prompt to plug in your USB security key.
-
-<p align="center"><img src=".github/images/demo.gif" alt="demo" width="465" /></p>     
-
-Internally, this program uses [Microsoft UI Automation](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-uiautomationoverview) to read and interact with the dialog boxes.
-
-### Overriding the automatic next behavior
-
-By default, this program does not interfere with local TPM passkey prompts (like requesting your Windows Hello PIN or biometrics). It also does not automatically submit FIDO prompts that contain additional options besides a USB security key and pairing a new Bluetooth smartphone, such as the cases when you already have a paired phone, or you previously declined a Windows Hello factor like a PIN but want to try a PIN again from the authenticator choice dialog. However, you may override this behavior if you wish and force it to **_always_** choose the USB security key in all cases, even if there are other valid options like Windows Hello PIN/biometrics, by passing the command-line argument `--skip-all-non-security-key-options` when starting this program (see [Installation](#installation) for the recommended autostart registry paths if you want to change it there).
-
-If a paired phone option appears in the dialog box and you want to remove it, [you can edit the registry to unpair an existing phone](https://github.com/Aldaviva/AuthenticatorChooser/wiki/Unpairing-Bluetooth-smartphone). This is useful if your old phone [bricked itself](https://en.wikipedia.org/wiki/Pixel_5a#Known_issues), or if you just upgraded to a new phone.
-
-If this program skips the authenticator choice dialog when you don't want it to, for example, if you want to use a smartphone Bluetooth passkey only once or infrequently, you can hold <kbd>Shift</kbd> when the dialogs appear to temporarily suppress this program from automatically submitting the security key choice once.
-
-Even if this program doesn't click the Next button (because an extra choice was present, or you were holding <kbd>Shift</kbd>), it will still highlight the Security Key option and focus the Next button for you, so you can just press <kbd>Enter</kbd> or <kbd>Space</kbd> to choose the Security Key anyway.
-
-## Requirements
-
-- Windows 11 26H2, 25H2, 24H2, 23H2, or [22H2 Moment 4](https://support.microsoft.com/en-us/topic/september-26-2023-kb5030310-os-build-22621-2361-preview-363ac1ae-6ea8-41b3-b3cc-22a2a5682faf)
-- [.NET Desktop Runtime 8](https://dotnet.microsoft.com/en-us/download/dotnet/8.0/runtime) or later, either x64 or arm64
-- When using Windows over Remote Desktop Connection, this program must run on the client, not the server, because FIDO prompts are forwarded and displayed by the client outside of the `mstsc` window
-
-## Installation
-
-1. [Download the latest release ZIP archive for your CPU architecture.](https://github.com/Aldaviva/AuthenticatorChooser/releases/latest)
-1. Extract the `AuthenticatorChooser.exe` file from the ZIP archive to a directory of your choice, like `C:\Program Files\AuthenticatorChooser\`.
-1. Run the program by double-clicking `AuthenticatorChooser.exe`.
-    - Nothing will appear because it's a background program with no UI, but you can tell it's running by searching for `AuthenticatorChooser` in Task Manager.
-1. Register the program to run automatically on user logon with **any one** of the following techniques. If you'd like to specify additional [command-line arguments](https://github.com/Aldaviva/AuthenticatorChooser/wiki/Command%E2%80%90line-arguments) like `--skip-all-non-security-key-options`, you can do that here too.
-    - Run this program once with the `--autostart-on-logon` argument
-        ```ps1
-        .\AuthenticatorChooser --autostart-on-logon
-        ```
-    - Manually add a new task to Task Scheduler that starts `AuthenticatorChooser.exe` as your user with highest privileges when you log in to Windows
-
-## Demo
-
-To test with a sample FIDO authentication prompt, visit [WebAuthn.io](https://webauthn.io) and click the **Authenticate** button.
-
-## Building
-
-If you want to build this application yourself instead of downloading precompiled binaries from the [releases](https://github.com/Aldaviva/AuthenticatorChooser/releases) page, you can follow these steps.
-
-1. Install the [latest stable .NET SDK](https://dotnet.microsoft.com/en-us/download) (8 or later).
-1. Clone this repository.
-    ```ps1
-    git clone "https://github.com/Aldaviva/AuthenticatorChooser.git"
-    ```
-1. Go to the project directory.
-    ```ps1
-    cd .\AuthenticatorChooser\AuthenticatorChooser\
-    ```
-1. Choose one of the [version tags](https://github.com/Aldaviva/AuthenticatorChooser/tags) to build, or skip this step to use the head commit on the `master` branch.
-    ```sh
-    git checkout 0.5.0
-    ```
-1. Build the program.
-    ```ps1
-    dotnet publish -p:PublishSingleFile=true
-    ```
-
-The program will be compiled to the following path, assuming your CPU architecture is x64.
-```text
-.\bin\Release\net8.0-windows\win-x64\publish\AuthenticatorChooser.exe
+```powershell
+.\AuthenticatorChooser.exe --autostart-on-logon
 ```
 
-You can also use an IDE like [Visual Studio](https://visualstudio.microsoft.com/vs/) Community 2022 or 2026 instead of the command line if you prefer.
+This starts the app now and creates or updates an elevated task in Task Scheduler. The task belongs to the account that runs the elevated app and starts 15 seconds after that account signs in. If Windows asks for another account's credentials and you enter them, the task is registered for that other account.
 
-## Related
+To prefer a security key over other providers and enable fast sign-in, run this instead. A provider that appears after the final check can be missed, especially with fast sign-in.
 
-### Creating new passkeys
-When you try to create a passkey in your browser, the website may force it to be stored only in the TPM or only on a security key, rather than letting you freely choose between the two destinations. To override the site's mandate and put yourself back in control of where your new passkey will be saved, you can install my [**Create Passkeys Anywhere** user script](https://github.com/Aldaviva/userscripts/raw/master/create-passkeys-anywhere.user.js) (requires [Tampermonkey](https://tampermonkey.net/) or a similar browser extension). It doesn't only run on Windows, for example it also works on Firefox for Android.
+```powershell
+.\AuthenticatorChooser.exe --autostart-on-logon --skip-all-non-security-key-options --fast-sign-in
+```
 
-With this script installed, you will by default always be asked whether to save each new passkey on a security key or in the TPM. If you want to override this behavior, you can also configure the user script by editing the `options.allowedPasskeyCreationStorage` value in the script source. If you change it from `anywhere` to `securityKey`, it will only allow you to save new passkeys on security keys, and if you change it to `tpm`, it will only allow them to be saved in the TPM.
+- **Change saved options** by exiting and running the command again with the flags you want to keep. Use the first command to restore defaults.
+- **Stop automatic startup** by disabling or deleting `Envesko AuthenticatorChooser - <user SID>` in the Task Scheduler Library. Disable older upstream startup entries separately.
+- **Move or uninstall the app** by removing the task first, then exiting the app. Move or delete only the app files. After a move, register the task again from the new location if needed.
+
+## Options
+
+For a single run, exit the tray app and launch it from PowerShell without `--autostart-on-logon`. For example, use `.\AuthenticatorChooser.exe --fast-sign-in` to try faster selection with the default provider rules.
+
+| Option | What it does |
+| --- | --- |
+| `--fast-sign-in` | Shortens the wait on a ready modern sign-in list with the new-phone option first and Security key second. It does not change which providers can be skipped. |
+| `--skip-all-non-security-key-options` | Selects a unique security key even alongside a plugin, paired phone or Windows Hello. |
+| `--choose-save-location` | Applies the same device preference when Windows asks where to save a passkey. You still handle Next and any registration confirmation. |
+| `--autostart-on-logon` | Saves the supplied chooser flags for [startup at sign-in](#start-at-sign-in) and runs now. |
+| `--log` or `--log=filename` | Writes diagnostics for this run only. The default file is `%TEMP%\AuthenticatorChooser.log`. Picker names, form contents and event log records are excluded. |
+| `--help` | Shows a summary of the available options. |
+
+## Tray controls
+
+Right-click the tray icon to open the menu.
+
+| Command | What to expect |
+| --- | --- |
+| **Pause** | Cancels queued work and blocks new actions immediately. During **Pausing**, an action already in progress can finish. |
+| **Resume** | Available once the tray says **Paused**. Only newly opened pickers are handled. |
+| **Show open chooser** | Asks Windows once to bring a single recognized, populated picker forward, even without a key option. Windows can decline. This never selects or submits a choice and is disabled while pausing or paused. |
+| **Warn in Remote Desktop** | Toggles a startup tip for the current user. |
+| **Exit** | Closes the app even while pausing. The sign-in task stays in place. |
+
+## Troubleshooting
+
+**The picker stays open.** Check the tray icon and make sure the app is running and unpaused. It checks existing windows at startup and listens for new ones. After resuming, close and reopen the picker. If the layout is unfamiliar or the key is ambiguous, choose manually.
+
+**Windows asks for a PIN or Windows Hello first.** Open the device list yourself if Windows offers that choice. AuthenticatorChooser leaves challenge screens alone.
+
+**The prompt appears on the local PC during Remote Desktop.** Run the app where the prompt appears. The warning setting is stored as the `ShowRemoteDesktopWarning` DWORD under `HKCU\Software\Envesko\AuthenticatorChooser`.
+
+**An old shortcut reports an invalid option.** Delete `--autosubmit-pin-length` from the shortcut. This fork no longer supports automatic PIN entry. Run `.\AuthenticatorChooser.exe --help` to check supported flags.
+
+## Build and check
+
+From the repository root, use the .NET SDK specified in [global.json](global.json). This keeps the single-file build tooling aligned with the [NuGet lock file](AuthenticatorChooser/packages.lock.json).
+
+```powershell
+dotnet run --project Tests -c Release
+dotnet restore AuthenticatorChooser --locked-mode -p:EnableWindowsTargeting=true
+dotnet publish AuthenticatorChooser --no-restore -p:EnableWindowsTargeting=true -c Release -r win-x64
+dotnet publish AuthenticatorChooser --no-restore -p:EnableWindowsTargeting=true -c Release -r win-arm64
+```
+
+Copy the entire `AuthenticatorChooser/bin/Release/net10.0-windows/<rid>/publish/` folder for the build target you need, `win-x64` or `win-arm64`. Both require the matching Desktop Runtime.
+
+The [verification findings](Findings.md) cover 131 offline checks at `f983c92` and a separate live check on Windows 11 build 26300. The live check confirmed automatic key selection only. See [upstream decisions](Upstream.md) for recognition rules and remaining Windows checks.
+
+<details>
+<summary>Compare offline timing</summary>
+
+Run both commands in the same environment.
+
+```powershell
+dotnet run --project Tests -c Release -- --benchmark
+dotnet run --project Tests -c Release -- --benchmark --fast-sign-in
+```
+
+Each case reports median time from dispatch to simulated selection after three warmups and 15 measured runs. Both modes prefer hardware and require five ready reads and one selection. Cases include a ready picker and a 25 ms delay in the viewer, title or key row. Timings exclude localization, Windows UI Automation and rendering.
+
+</details>
+
+## License and credits
+
+[Original AuthenticatorChooser](https://github.com/Aldaviva/AuthenticatorChooser) · Copyright © 2026 Ben Hutchison. Envesko modified this fork for tray controls and device selection.
+
+Keep the [Apache License 2.0](License.txt), [notices](NOTICE.txt) and [LGPL 2.1 text](ThirdParty/LGPL-2.1.txt) with the executable. Make corresponding sources available with any redistribution.
+
+To relink with a modified mwinapi, replace its package reference in the project with a reference to your compatible build. Restore without locked mode to regenerate the lock file and rebuild.
