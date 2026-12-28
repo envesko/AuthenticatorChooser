@@ -1,0 +1,52 @@
+namespace AuthenticatorChooser;
+
+internal enum PickerKind { LegacySignIn, SignIn, SaveLocation }
+internal enum Choice { Other, Phone, Key }
+
+// Exact, case-sensitive matches. The two sign-in titles coincide in some languages.
+internal sealed record PickerLabels(
+    IEnumerable<string> LegacyTitles, IEnumerable<string> Titles,
+    IEnumerable<string> LegacySaveTitles, IEnumerable<string> SaveTitles,
+    IEnumerable<string> Keys, IEnumerable<string> Phones) {
+
+    public PickerKind? Identify(string? icon, string? title, bool allowSave) {
+        if (string.IsNullOrWhiteSpace(title)) return null;
+        bool legacy = icon == "WindowLogo";
+        if (!legacy && icon != "WindowSecurityLogo") return null;
+
+        bool signIn = (legacy ? LegacyTitles : Titles).Contains(title, StringComparer.Ordinal);
+        bool save = (legacy ? LegacySaveTitles : SaveTitles).Contains(title, StringComparer.Ordinal);
+        if (signIn == save) return null;
+        if (save) return allowSave ? PickerKind.SaveLocation : null;
+        return legacy ? PickerKind.LegacySignIn : PickerKind.SignIn;
+    }
+
+    public Choice Classify(string? name, IReadOnlyList<string> labels) {
+        // A wrapper may decorate the accessible name. Never search it for a substring.
+        if (labels.Count > 1) return Choice.Other;
+        Choice row = Match(name);
+        if (labels.Count == 0) return row;
+        Choice label = Match(labels[0]);
+        return row == Choice.Other || row == label ? label : Choice.Other;
+    }
+
+    private Choice Match(string? name) {
+        if (string.IsNullOrWhiteSpace(name)) return Choice.Other;
+        bool key = Keys.Contains(name, StringComparer.Ordinal);
+        bool phone = Phones.Contains(name, StringComparer.Ordinal);
+        if (key == phone) return Choice.Other;
+        return key ? Choice.Key : Choice.Phone;
+    }
+}
+
+internal sealed record Picker(PickerKind Kind, Choice[] Rows, Action Select, Action? Next = null) {
+    public static int UniqueKey(Choice[] rows) {
+        int key = Array.IndexOf(rows, Choice.Key);
+        return key == Array.LastIndexOf(rows, Choice.Key) ? key : -1;
+    }
+
+    public int KeyIndex(bool preferKey) {
+        if (!preferKey && (Rows.Length != 2 || !Rows.Contains(Choice.Phone))) return -1;
+        return UniqueKey(Rows);
+    }
+}
