@@ -80,8 +80,9 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
 
         var items = list.FindAll(TreeScope.Children, Condition.TrueCondition).Cast<AutomationElement>().ToArray();
         if (items.Any(item => item.Current.ControlType != ControlType.ListItem)) return null;
-        var rows = items.Select(item => I18N.Labels.Classify(item.Current.Name,
-            item.FindAll(TreeScope.Children, Text).Cast<AutomationElement>().Select(label => label.Current.Name).ToArray())).ToArray();
+        var rows = items.Select(item => I18N.Labels.ClassifyRow(item,
+            element => element.FindAll(TreeScope.Children, Condition.TrueCondition).Cast<AutomationElement>().ToArray(),
+            DescribeLabel, element => element.Current.Name)).ToArray();
         if (forForeground) {
             // Foreground requests need a verified list only. Do not fetch action patterns.
             return Identify(root, viewer.FindFirst(TreeScope.Children, Text)?.Current.Name) == kind ? new Picker(kind, rows) : null;
@@ -101,6 +102,12 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         }
         if (Identify(root, viewer.FindFirst(TreeScope.Children, Text)?.Current.Name) != kind) return null;
         return new Picker(kind, rows, selection.Select, next, () => selection.Current.IsSelected);
+    }
+
+    private static (string ClassName, LabelRole Role) DescribeLabel(AutomationElement element) {
+        var type = element.Current.ControlType;
+        return (element.Current.ClassName, type == ControlType.Text ? LabelRole.Text :
+            type == ControlType.Group ? LabelRole.Group : LabelRole.Other);
     }
 
     private static AutomationElement? UniqueChild(AutomationElement parent, Condition condition) {

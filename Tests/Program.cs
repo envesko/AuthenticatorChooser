@@ -136,6 +136,32 @@ async Task Staged(string description, ChooserOptions options, Picker?[] snapshot
 
 var pair = Model(SignIn, Phone, Key);
 var plugin = Model(SignIn, Phone, Key, Other);
+// Windows 11 build 26300 exposes the exact device text inside a single group.
+LabelNode Text(string value) => new("TextBlock", LabelRole.Text, value);
+LabelNode Group(params LabelNode[] children) => new("NamedContainerAutomationPeer", LabelRole.Group, null, children);
+Choice ReadRow(string name, params LabelNode[] children) => labels.ClassifyRow(
+    new LabelNode("ListViewItem", LabelRole.Other, name, children),
+    node => node.Children, node => (node.ClassName, node.Role),
+    node => node.Name ?? throw new InvalidOperationException("unexpected name read"));
+const string phone = "iPhone, iPad, or Android device";
+var nativeRows = Model(SignIn, ReadRow("1. " + phone, Group(Text(phone))),
+    ReadRow("2. Security key", Group(Text("Security key"))));
+await Staged("decorated Windows rows must select only the second row", prefer, [nativeRows], "select 1");
+await Staged("wrapped phone and key also work by default", defaults, [nativeRows], "select 1");
+var keyLabel = Text("Security key");
+var wrappedKey = Group(keyLabel);
+Check(ReadRow("Security key") == Key && ReadRow("2. Security key", keyLabel) == Key, "exact row and direct label");
+Check(ReadRow("2. Schlüssel", Group(Text("Sicherheitsschlüssel"))) == Key, "exact localized group label");
+Check(ReadRow(phone, wrappedKey) == Other, "row and group disagree");
+Check(ReadRow("2. Security key", Group(Text("Security key provider"))) == Other, "group substring");
+Check(ReadRow("Security key", wrappedKey with { Role = LabelRole.Other }) == Other, "wrong container role");
+Check(ReadRow("Security key", wrappedKey with { ClassName = "OtherGroup" }) == Other, "wrong container class");
+Check(ReadRow("2. Security key", Group(keyLabel with { Role = LabelRole.Other, Name = null })) == Other, "wrong label role");
+Check(ReadRow("2. Security key", Group(keyLabel with { ClassName = "OtherText", Name = null })) == Other, "wrong label class");
+Check(ReadRow("Security key", Group()) == Other && ReadRow("Security key", Group(wrappedKey)) == Other, "empty or deeper group");
+Check(ReadRow("2. Security key", Group(keyLabel, Text(phone))) == Other, "competing labels in one group");
+Check(ReadRow("2. Security key", keyLabel, wrappedKey) == Other, "direct and grouped labels compete");
+Check(ReadRow("2. Security key", wrappedKey, wrappedKey) == Other, "duplicate groups");
 await Staged("phone arrives before key", defaults,
     [new Picker(SignIn, []), new Picker(SignIn, [Phone]), pair with { Select = null }, pair], "select 1");
 await Staged("late provider stays manual", defaults, [pair, pair, pair, plugin]);
@@ -295,3 +321,5 @@ await session.RunAsync(1, token => {
 await session.RunAsync(1, _ => throw new Exception("disposed"));
 Check(actions.Count == 0 && failures.Count == 1, "exit stops pending and new work");
 Console.WriteLine($"Passed {checks} offline chooser checks.");
+
+record LabelNode(string ClassName, LabelRole Role, string? Name, params LabelNode[] Children);
