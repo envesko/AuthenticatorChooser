@@ -16,3 +16,11 @@ Envesko changes from [Aldaviva/AuthenticatorChooser at 4a5d263](https://github.c
 | [PR #62 Privileges](https://github.com/Aldaviva/AuthenticatorChooser/pull/62) | Retain requireAdministrator and uiAccess=false. [Microsoft reserves UIAccess for assistive technology](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-securityoverview) and requires signing and protected installation. Defer that proposal and signing. | Check elevation and broker visibility with the intended Windows account. |
 
 The old [foreground](https://github.com/Aldaviva/AuthenticatorChooser/tree/foreground-prompt) and [RDP](https://github.com/Aldaviva/AuthenticatorChooser/tree/rdp-tunnel-warning) experiments informed the scope. This fork uses neither forced focus nor event monitoring. The [offline checks](Tests/Program.cs) cover decision logic, retries, cancellation and failures. They cannot establish UI Automation compatibility, actual redirection, Task Scheduler behavior or hardware acceptance.
+
+## Windows 11 grouped label regression check
+
+On build 26300 the raw-view cache in `53f9030` returned `[Other, Other]` for a grouped phone and security key pair. Uncached reads and a fresh default control-view cache per query recognized both devices. Keep the separate raw-view broker icon check.
+
+1. With automatic selection paused, use a test picker with the phone first and security key second. Verify the broker, icon, exact localized title and unique list before inspecting rows.
+2. In a read-only .NET 10 Windows test harness, call the compiled `WindowsSecurityKeyChooser.ReadRows` on that list by reflection five times. Compare each result with uncached classification on the same list. Expect two items and `[Phone, Key]` every time, including when each label is inside a `NamedContainerAutomationPeer`.
+3. Check that the second item is enabled, onscreen and exposes the current selection pattern. Do not invoke it or record names. Repeat on a newly opened picker to check that no prior result is reused.

@@ -104,20 +104,20 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
 
     private static (AutomationElement[] Items, Choice[] Rows)? ReadRows(AutomationElement list) {
         // Batch shape only. ClassifyRow decides which exact names may be read live.
-        var itemRequest = new CacheRequest { TreeScope = TreeScope.Element, TreeFilter = Automation.RawViewCondition };
-        itemRequest.Add(AutomationElement.ControlTypeProperty);
-        var items = ReadChildren(list, itemRequest);
+        var items = ReadChildren(list, includeClassName: false);
         if (items.Any(item => item.Cached.ControlType != ControlType.ListItem)) return null;
 
-        var labelRequest = new CacheRequest { TreeScope = TreeScope.Element, TreeFilter = Automation.RawViewCondition };
-        labelRequest.Add(AutomationElement.ControlTypeProperty);
-        labelRequest.Add(AutomationElement.ClassNameProperty);
         var rows = items.Select(item => I18N.Labels.ClassifyRow(item,
-            element => ReadChildren(element, labelRequest), DescribeLabel, element => element.Current.Name)).ToArray();
+            element => ReadChildren(element, includeClassName: true), DescribeLabel, element => element.Current.Name)).ToArray();
         return (items, rows);
     }
 
-    private static AutomationElement[] ReadChildren(AutomationElement parent, CacheRequest request) {
+    private static AutomationElement[] ReadChildren(AutomationElement parent, bool includeClassName) {
+        // Use the default control view for each query. The raw-view cache failed
+        // to recognize grouped device labels on Windows 11 build 26300.
+        var request = new CacheRequest { TreeScope = TreeScope.Element };
+        request.Add(AutomationElement.ControlTypeProperty);
+        if (includeClassName) request.Add(AutomationElement.ClassNameProperty);
         using var scope = request.Activate();
         return parent.FindAll(TreeScope.Children, Condition.TrueCondition).Cast<AutomationElement>().ToArray();
     }
