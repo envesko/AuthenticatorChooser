@@ -39,14 +39,15 @@ internal sealed record PickerLabels(
     }
 }
 
-internal sealed record Picker(PickerKind Kind, Choice[] Rows, Action Select, Action? Next = null) {
+internal sealed record Picker(PickerKind Kind, Choice[] Rows, Action? Select = null, Action? Next = null, Func<bool>? IsKeySelected = null) {
     public static int UniqueKey(Choice[] rows) {
         int key = Array.IndexOf(rows, Choice.Key);
         return key == Array.LastIndexOf(rows, Choice.Key) ? key : -1;
     }
 
-    public int KeyIndex(bool preferKey) {
-        if (!preferKey && (Rows.Length != 2 || !Rows.Contains(Choice.Phone))) return -1;
-        return UniqueKey(Rows);
-    }
+    public bool SameRows(Picker? other) => other != null && Kind == other.Kind && Rows.SequenceEqual(other.Rows);
+
+    public bool CanChoose(ChooserOptions options) =>
+        Select != null && (Kind != PickerKind.SaveLocation || options.ChooseSaveLocation) &&
+        (options.PreferKey || (Rows.Length == 2 && Rows.Contains(Choice.Phone))) && UniqueKey(Rows) >= 0;
 }

@@ -51,13 +51,7 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         }, TimeSpan.FromSeconds(5), token);
         if (title == null || Identify(root, title) is not { } kind) return;
 
-        var list = await session.WaitAsync(() => {
-            var candidate = viewer.FindFirst(TreeScope.Children, List);
-            return candidate?.FindFirst(TreeScope.Children, Condition.TrueCondition) != null ? candidate : null;
-        }, TimeSpan.FromSeconds(30), token);
-        if (list == null) return;
-
-        session.Choose(() => ReadPicker(window, root, kind), options, token);
+        await session.ChooseWhenStableAsync(() => ReadPicker(window, root, kind), options, TimeSpan.FromSeconds(30), token);
     }
 
     // The host class is shared with other credential prompts. Check both the owner and
@@ -81,27 +75,29 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         var viewer = UniqueChild(root, Viewer);
         var title = viewer?.FindFirst(TreeScope.Children, Text);
         if (viewer == null || title == null || Identify(root, title.Current.Name) is not { } kind ||
-            (expected != null && kind != expected) || UniqueChild(viewer, List) is not { } list) return null;
+            (expected != null && kind != expected)) return null;
+
+        if (UniqueChild(viewer, List) is not { } list) return new Picker(kind, []);
 
         var items = list.FindAll(TreeScope.Children, Condition.TrueCondition).Cast<AutomationElement>().ToArray();
-        if (items.Length == 0 || items.Any(item => item.Current.ControlType != ControlType.ListItem)) return null;
+        if (items.Any(item => item.Current.ControlType != ControlType.ListItem)) return null;
         var rows = items.Select(item => I18N.Labels.Classify(item.Current.Name,
             item.FindAll(TreeScope.Children, Text).Cast<AutomationElement>().Select(label => label.Current.Name).ToArray())).ToArray();
         int key = Picker.UniqueKey(rows);
-        if (key < 0) return null;
+        if (key < 0) return new Picker(kind, rows);
 
         var target = items[key];
         if (!Available(target) || !target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object pattern) ||
-            pattern is not SelectionItemPattern selection) return null;
+            pattern is not SelectionItemPattern selection) return new Picker(kind, rows);
 
         Action? next = null;
-        if (kind == PickerKind.LegacySignIn && selection.Current.IsSelected &&
+        if (kind == PickerKind.LegacySignIn &&
             UniqueChild(root, Next) is { } button && Available(button) &&
             button.TryGetCurrentPattern(InvokePattern.Pattern, out object action) && action is InvokePattern invoke) {
             next = invoke.Invoke;
         }
         if (Identify(root, viewer.FindFirst(TreeScope.Children, Text)?.Current.Name) != kind) return null;
-        return new Picker(kind, rows, selection.Select, next);
+        return new Picker(kind, rows, selection.Select, next, () => selection.Current.IsSelected);
     }
 
     private static AutomationElement? UniqueChild(AutomationElement parent, Condition condition) {
@@ -115,7 +111,7 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
     public void ShowChooser() {
         _ = session.RunAsync(0, token => {
             session.RequestForeground(SystemWindow.FilterToplevelWindows(IsCandidate),
-                window => ReadPicker(window) != null,
+                window => ReadPicker(window)?.Select != null,
                 window => {
                     if (!SetForegroundWindow(window.HWnd)) Logger.Debug("Windows declined the foreground request");
                 }, token);

@@ -37,7 +37,7 @@ bool shift = false;
 var failures = new List<Exception>();
 using var session = new ChooserSession(() => shift, failures.Add);
 List<string> actions = [];
-Picker Model(PickerKind kind, params Choice[] rows) => new(kind, rows, () => actions.Add($"select {Picker.UniqueKey(rows)}"), () => actions.Add("next"));
+Picker Model(PickerKind kind, params Choice[] rows) => new(kind, rows, () => actions.Add($"select {Picker.UniqueKey(rows)}"), () => actions.Add("next"), () => true);
 
 async Task Expect(ChooserOptions options, Picker picker, params string[] expected) {
     actions.Clear();
@@ -104,6 +104,39 @@ await session.RunAsync(1, async token => {
 Check(attempts == 3 && actions.SequenceEqual(["select 1", "next"]), "delayed outer viewer");
 Check(await session.WaitAsync<Picker>(() => null, TimeSpan.FromMilliseconds(20), default) == null, "missing viewer timeout");
 
+// Feed the same sequence of list snapshots that a gradually rendered picker exposes.
+async Task Staged(string description, ChooserOptions options, Picker?[] snapshots, params string[] expected) {
+    actions.Clear();
+    int index = 0;
+    await session.RunAsync(1, token => session.ChooseWhenStableAsync(
+        () => snapshots[Math.Min(index++, snapshots.Length - 1)], options, TimeSpan.FromSeconds(3), token));
+    Check(actions.SequenceEqual(expected) && index >= snapshots.Length && failures.Count == 0, description);
+}
+
+var pair = Model(SignIn, Phone, Key);
+var plugin = Model(SignIn, Phone, Key, Other);
+await Staged("phone arrives before key", defaults,
+    [new Picker(SignIn, []), new Picker(SignIn, [Phone]), pair with { Select = null }, pair], "select 1");
+await Staged("late provider stays manual", defaults, [pair, pair, pair, plugin]);
+await Staged("late provider with preference waits for new rows", prefer,
+    [pair, pair, plugin, plugin, plugin, plugin, plugin], "select 1");
+await Staged("changed rows on final read", prefer, [pair, pair, pair, pair, plugin]);
+await Staged("unrelated dialog ends the wait", defaults, [pair, null]);
+await Staged("selection changed before Next", defaults, [legacy, legacy, legacy, legacy, legacy, legacy with { IsKeySelected = () => false }], "select 1");
+actions.Clear();
+await session.ChooseWhenStableAsync(() => new Picker(SignIn, [Other]), defaults, TimeSpan.FromMilliseconds(150), default)
+    .WaitAsync(TimeSpan.FromSeconds(3));
+Check(actions.Count == 0, "provider without a key times out");
+using var settling = new CancellationTokenSource();
+var settlingTask = session.ChooseWhenStableAsync(() => pair, defaults, TimeSpan.FromSeconds(30), settling.Token);
+settling.Cancel();
+try {
+    await settlingTask.WaitAsync(TimeSpan.FromSeconds(3));
+    throw new InvalidOperationException("settling ignored cancellation");
+} catch (OperationCanceledException) when (settling.IsCancellationRequested) {
+    Check(actions.Count == 0, "cancellation during list settling");
+}
+
 actions.Clear();
 var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 var pending = session.RunAsync(1, async token => {
@@ -125,6 +158,50 @@ await session.RunAsync(1, token => {
     return Task.CompletedTask;
 });
 Check(actions.Count == 0 && failures.Count == 0, "pause between Select and Next");
+await session.RunAsync(1, token => {
+    session.Choose(() => legacy with { IsKeySelected = () => {
+        session.Paused = true;
+        session.Paused = false;
+        return true;
+    } }, defaults, token);
+    return Task.CompletedTask;
+});
+Check(actions.SequenceEqual(["select 1"]) && failures.Count == 0, "pause during final selection check");
+actions.Clear();
+
+// Two jobs are already live when the first UIA Select call stops returning.
+// Pause must complete and cancel both before Windows returns control to us.
+var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var competitor = session.RunAsync(2, async token => {
+    queued.SetResult();
+    await go.Task;
+    session.Choose(() => legacy, defaults, token);
+});
+await queued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+using var release = new ManualResetEventSlim();
+var selecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var stalled = session.RunAsync(1, token => {
+    session.Choose(() => legacy with { Select = () => {
+        selecting.SetResult();
+        release.Wait(TimeSpan.FromSeconds(10));
+    } }, defaults, token);
+    return Task.CompletedTask;
+});
+await selecting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+try {
+    var pause = Task.Run(() => { session.Paused = true; session.Paused = false; });
+    Check(await Task.WhenAny(pause, Task.Delay(3000)) == pause, "pause blocked by competing UIA action");
+    await pause;
+    go.SetResult();
+    await competitor.WaitAsync(TimeSpan.FromSeconds(3));
+} finally {
+    release.Set();
+    go.TrySetResult();
+}
+await stalled.WaitAsync(TimeSpan.FromSeconds(3));
+Check(actions.Count == 0 && failures.Count == 0, "no queued selection or stale Next after resume");
+
 session.RequestForeground(["unrelated"], _ => false, actions.Add, default);
 session.RequestForeground(["one", "two"], _ => true, actions.Add, default);
 int probes = 0;
