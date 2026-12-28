@@ -132,6 +132,25 @@ await session.RunAsync(1, async token => {
 Check(attempts == 3 && actions.SequenceEqual(["select 1", "next"]), "delayed outer viewer");
 Check(await session.WaitAsync<Picker>(() => null, TimeSpan.FromMilliseconds(20), default) == null, "missing viewer timeout");
 
+int[] DetectionDelays(bool fastDetection) => Enumerable.Range(0, 5)
+    .Select(retry => ChooserSession.RetryDelayMilliseconds(fastDetection, retry)).ToArray();
+Check(DetectionDelays(true) is [15, 15, 15, 100, 100], "initial detection returns to normal polling after three short delays");
+Check(DetectionDelays(false) is [100, 100, 100, 100, 100], "ordinary detection keeps its original cadence");
+Check(await session.WaitAsync<string>(() => null, TimeSpan.FromMilliseconds(20), default, fastDetection: true) == null,
+    "fast title lookup still times out");
+actions.Clear();
+attempts = 0;
+await session.RunAsync(1, async token => {
+    var title = await session.WaitAsync(() => {
+        if (++attempts == 1) return null;
+        shift = true;
+        return "Choose a passkey";
+    }, TimeSpan.FromSeconds(3), token, fastDetection: true);
+    if (title != null) actions.Add("continued");
+});
+Check(attempts == 2 && actions.Count == 0 && failures.Count == 0, "Shift during a short title retry stops detection");
+shift = false;
+
 // Feed the same sequence of list snapshots that a gradually rendered picker exposes.
 async Task Staged(string description, ChooserOptions options, Picker?[] snapshots, params string[] expected) {
     actions.Clear();

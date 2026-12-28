@@ -84,6 +84,16 @@ public class Startup {
             using var tray = new ChooserTray(chooser);
             using var listener = new WindowOpeningListenerImpl();
             listener.windowOpened += chooser.OnWindowOpened;
+            if (options.FastSignIn) {
+                // The worker and the first picker share the same one-time initializer.
+                _ = System.Threading.Tasks.Task.Run(() => {
+                    try {
+                        _ = I18N.Labels;
+                    } catch (Exception ex) when (ex is not OutOfMemoryException) {
+                        logger.Warn("Unable to preload picker labels after {0}", ex.GetType().Name);
+                    }
+                });
+            }
             SystemEvents.SessionEnding += EndSession;
             try {
                 foreach (var window in SystemWindow.FilterToplevelWindows(WindowsSecurityKeyChooser.IsCandidate)) {

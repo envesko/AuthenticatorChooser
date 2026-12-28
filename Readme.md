@@ -32,7 +32,9 @@ Exit the running copy before changing options. From PowerShell in the installati
 | `--autostart-on-logon` | Create or update an elevated, interactive Task Scheduler task for the account running the app, save the supplied chooser flags, and run now. |
 | `--log` or `--log=filename` | Write diagnostics for this run. The default destination is `%TEMP%\AuthenticatorChooser.log`. No picker names, form contents or event log records are logged. |
 
-Fast sign-in still checks the list four times, then reads it again before selection. An incomplete list, a different order or any change during those checks disables fast timing for that picker. Legacy and save-location pickers keep their usual timing. The flag does not change which providers can be skipped.
+Fast sign-in loads the same localized labels in the background at startup. When the outer viewer or title takes time to appear, each lookup retries three times at 15 ms intervals before returning to 100 ms intervals. Each lookup still has a five-second timeout.
+
+The chooser checks the list four times, then reads it again before selection. An incomplete list, a different order or any change during those checks disables fast settling for that picker. Legacy and save-location lists keep their usual settling time. The flag does not change which providers can be skipped.
 
 To prefer hardware and enable fast sign-in at logon, run this once as the intended account. Omit `--fast-sign-in` to restore the usual timing.
 
@@ -57,7 +59,7 @@ Use the entire `AuthenticatorChooser/bin/Release/net10.0-windows/<rid>/publish/`
 
 ### Offline timing check
 
-Compare the two commands below in the same environment. Each reports the median time from dispatch to synthetic selection after three warmups and 15 measured runs per case. The benchmark uses the hardware preference in both modes and verifies five ready reads and one selection. It excludes Windows UI Automation and rendering time.
+Compare the two commands below in the same environment. Each reports the median time from dispatch to synthetic selection after three warmups and 15 measured runs per case. The cases cover a ready picker and a 25 ms delay in the viewer, title or key row. The benchmark uses the hardware preference in both modes and verifies five ready reads and one selection. It excludes localization, Windows UI Automation and rendering time.
 
 ```powershell
 dotnet run --project Tests -c Release -- --benchmark

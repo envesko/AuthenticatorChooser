@@ -113,9 +113,14 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
         }
     }
 
+    // Only initial viewer/title discovery gets short retries. Row settling has its own policy.
+    internal static int RetryDelayMilliseconds(bool fastDetection, int retry) =>
+        fastDetection && retry < 3 ? 15 : 100;
+
     public async Task<T?> WaitAsync<T>(Func<T?> find, TimeSpan timeout, CancellationToken token,
-        Func<T?, PollStep>? observe = null) where T : class {
+        Func<T?, PollStep>? observe = null, bool fastDetection = false) where T : class {
         long start = Stopwatch.GetTimestamp();
+        int retry = 0;
         do {
             Check(token);
             T? found = find();
@@ -124,8 +129,12 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
             if (left <= TimeSpan.Zero) return null;
             var step = observe?.Invoke(found) ?? (found == null ? PollStep.Delay : PollStep.Finish);
             if (step == PollStep.Finish) return found;
-            if (step == PollStep.Yield) await Task.Yield();
-            else await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(100, left.TotalMilliseconds)), token);
+            if (step == PollStep.Yield) {
+                await Task.Yield();
+            } else {
+                int delay = RetryDelayMilliseconds(fastDetection && observe == null, retry++);
+                await Task.Delay((int)Math.Min(delay, Math.Ceiling(left.TotalMilliseconds)), token);
+            }
         } while (Stopwatch.GetElapsedTime(start) < timeout);
         return null;
     }

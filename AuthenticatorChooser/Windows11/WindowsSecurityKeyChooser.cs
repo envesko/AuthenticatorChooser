@@ -39,7 +39,8 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         if (GetBroker(window) is not { } root) return;
 
         // #66 and #21. The shell can announce the window before XAML has rendered its children.
-        var viewer = await session.WaitAsync(() => root.FindFirst(TreeScope.Children, Viewer), TimeSpan.FromSeconds(5), token);
+        var viewer = await session.WaitAsync(() => root.FindFirst(TreeScope.Children, Viewer),
+            TimeSpan.FromSeconds(5), token, fastDetection: options.FastSignIn);
         if (viewer == null) {
             Logger.Debug("No outer ScrollViewer within five seconds");
             return;
@@ -47,7 +48,7 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         var title = await session.WaitAsync(() => {
             string? name = viewer.FindFirst(TreeScope.Children, Text)?.Current.Name;
             return string.IsNullOrEmpty(name) ? null : name;
-        }, TimeSpan.FromSeconds(5), token);
+        }, TimeSpan.FromSeconds(5), token, fastDetection: options.FastSignIn);
         if (title == null || Identify(root, title) is not { } kind) return;
 
         await session.ChooseWhenStableAsync(() => ReadPicker(window, root, kind), options, TimeSpan.FromSeconds(30), token);
@@ -78,11 +79,8 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
 
         if (UniqueChild(viewer, List) is not { } list) return new Picker(kind, []);
 
-        var items = list.FindAll(TreeScope.Children, Condition.TrueCondition).Cast<AutomationElement>().ToArray();
-        if (items.Any(item => item.Current.ControlType != ControlType.ListItem)) return null;
-        var rows = items.Select(item => I18N.Labels.ClassifyRow(item,
-            element => element.FindAll(TreeScope.Children, Condition.TrueCondition).Cast<AutomationElement>().ToArray(),
-            DescribeLabel, element => element.Current.Name)).ToArray();
+        if (ReadRows(list) is not { } snapshot) return null;
+        var (items, rows) = snapshot;
         if (forForeground) {
             // Foreground requests need a verified list only. Do not fetch action patterns.
             return Identify(root, viewer.FindFirst(TreeScope.Children, Text)?.Current.Name) == kind ? new Picker(kind, rows) : null;
@@ -104,9 +102,29 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         return new Picker(kind, rows, selection.Select, next, () => selection.Current.IsSelected);
     }
 
+    private static (AutomationElement[] Items, Choice[] Rows)? ReadRows(AutomationElement list) {
+        // Batch shape only. ClassifyRow decides which exact names may be read live.
+        var itemRequest = new CacheRequest { TreeScope = TreeScope.Element, TreeFilter = Automation.RawViewCondition };
+        itemRequest.Add(AutomationElement.ControlTypeProperty);
+        var items = ReadChildren(list, itemRequest);
+        if (items.Any(item => item.Cached.ControlType != ControlType.ListItem)) return null;
+
+        var labelRequest = new CacheRequest { TreeScope = TreeScope.Element, TreeFilter = Automation.RawViewCondition };
+        labelRequest.Add(AutomationElement.ControlTypeProperty);
+        labelRequest.Add(AutomationElement.ClassNameProperty);
+        var rows = items.Select(item => I18N.Labels.ClassifyRow(item,
+            element => ReadChildren(element, labelRequest), DescribeLabel, element => element.Current.Name)).ToArray();
+        return (items, rows);
+    }
+
+    private static AutomationElement[] ReadChildren(AutomationElement parent, CacheRequest request) {
+        using var scope = request.Activate();
+        return parent.FindAll(TreeScope.Children, Condition.TrueCondition).Cast<AutomationElement>().ToArray();
+    }
+
     private static (string ClassName, LabelRole Role) DescribeLabel(AutomationElement element) {
-        var type = element.Current.ControlType;
-        return (element.Current.ClassName, type == ControlType.Text ? LabelRole.Text :
+        var type = element.Cached.ControlType;
+        return (element.Cached.ClassName, type == ControlType.Text ? LabelRole.Text :
             type == ControlType.Image ? LabelRole.Image :
             type == ControlType.Group ? LabelRole.Group : LabelRole.Other);
     }
