@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">AuthenticatorChooser for Windows 11</title>
+  <desc id="desc">An Envesko fork. A hardware security key floats above a blue and teal background.</desc>
+  <defs>
+    <radialGradient id="sky" cx="84%" cy="94%" r="75%" gradientTransform="matrix(1 0 0 1.5 0 -.42)">
+      <stop stop-color="#129b9d"/>
+      <stop offset=".28" stop-color="#0d4b66"/>
+      <stop offset=".68" stop-color="#102442"/>
+      <stop offset="1" stop-color="#080f24"/>
+    </radialGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#b8ebfc"/>
+      <stop offset=".18" stop-color="#f4feff"/>
+      <stop offset=".8" stop-color="#96b9d5"/>
+      <stop offset="1" stop-color="#527c98"/>
+    </linearGradient>
+    <linearGradient id="casing" x2=".2" y2="1">
+      <stop stop-color="#244567"/>
+      <stop offset="1" stop-color="#09162e"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".45" y2="1">
+      <stop stop-color="#b2ffff"/>
+      <stop offset="1" stop-color="#218caa"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="320" rx="22" fill="url(#sky)"/>
+  <g fill="none" stroke="#7ef5e4" stroke-width="1.5" opacity=".2">
+    <circle cx="1044" cy="166" r="108"/>
+    <circle cx="1044" cy="166" r="147"/>
+    <path d="M944 0a194 194 0 0 0-18 320M1144 0a194 194 0 0 1 18 320"/>
+  </g>
+  <g fill="#82fce4">
+    <circle cx="910" cy="106" r="4"/>
+    <circle cx="1140" cy="116" r="3"/>
+    <circle cx="1128" cy="287" r="4"/>
+  </g>
+
+  <!-- Envesko mark -->
+  <g transform="translate(42 26) scale(.19)">
+    <path d="M147.783 310.145C163.125 314.715 179.234 317 196.11 317C209.611 317 222.498 315.629 234.771 312.887C247.352 309.84 258.858 305.422 269.291 299.633C279.723 293.539 288.775 285.617 296.446 275.867C304.423 266.117 310.56 254.387 314.856 240.676L273.433 235.191C266.989 252.254 257.017 263.984 243.516 270.383C230.322 276.781 214.827 280.133 197.03 280.438C175.859 280.742 158.062 275.258 143.641 263.984C129.22 252.711 120.321 235.648 116.946 212.797C116.61 208.371 116.481 204.105 116.559 200C116.481 195.895 116.61 191.629 116.946 187.203C120.321 164.352 129.22 147.289 143.641 136.016C158.062 124.742 175.859 119.258 197.03 119.562C214.827 119.867 230.322 123.219 243.516 129.617C257.017 136.016 266.989 147.746 273.433 164.809L314.856 159.324C310.56 145.613 304.423 133.883 296.446 124.133C288.775 114.383 279.723 106.461 269.291 100.367C258.858 94.5781 247.352 90.1601 234.771 87.1133C222.498 84.3711 209.611 83 196.11 83C179.234 83 163.125 85.2852 147.783 89.8555C132.441 94.7305 118.94 102.043 107.281 111.793C95.9277 121.543 86.876 133.73 80.1256 148.355C73.3752 162.98 70 180.195 70 200C70 219.805 73.3752 237.02 80.1256 251.645C86.876 266.27 95.9277 278.457 107.281 288.207C118.94 297.957 132.441 305.27 147.783 310.145Z" fill="url(#brand)"/>
+    <path d="M310.87 212.797C292.74 212.797 134.75 212.797 134.75 212.797C136.591 206.703 138.585 201.828 140.733 198.172C143.188 194.516 145.95 191.773 149.018 189.945C152.393 188.117 156.075 186.898 160.064 186.289C164.36 185.68 169.269 185.375 174.792 185.375H329C329 185.375 329 212.797 310.87 212.797Z" fill="url(#brand)"/>
+    <defs>
+    <radialGradient id="brand" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(199.5 200) rotate(90) scale(117 129.5)">
+    <stop stop-color="#2EDCB7"/>
+    <stop offset="1" stop-color="#2EA5CB"/>
+    </radialGradient>
+    </defs>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="116" y="75" font-size="31" font-weight="700" fill="#d2e9f8">Envesko</text>
+    <text x="52" y="186" fill="#fff" font-size="76" font-weight="700" letter-spacing="-3.2" textLength="754" lengthAdjust="spacingAndGlyphs">Authenticator<tspan dx="4" fill="#68eed9">Chooser</tspan></text>
+    <text x="56" y="250" fill="#d2e9f8" font-size="31">Automatic security key selection for Windows 11</text>
+  </g>
+
+  <!-- USB security key -->
+  <g transform="translate(1044 166) rotate(-34)">
+    <rect x="64" y="-31" width="115" height="78" rx="6" fill="#5a829b"/>
+    <rect x="64" y="-38" width="115" height="76" rx="6" fill="url(#steel)"/>
+    <path d="M139-23h20v14h-20zM139 9h20v14h-20z" fill="#102440"/>
+    <rect x="-156" y="-48" width="252" height="116" rx="57" fill="#06152c" stroke="#2d8299" stroke-width="2"/>
+    <rect x="-156" y="-60" width="252" height="116" rx="57" fill="url(#casing)" stroke="url(#edge)" stroke-width="3"/>
+    <circle cx="-103" cy="-2" r="17" fill="#08233d" stroke="#567c94" stroke-width="3"/>
+    <circle cx="-103" cy="1" r="13" fill="#0e556e"/>
+    <circle r="40" fill="#073441" stroke="#77ffe1" stroke-width="3"/>
+    <circle r="31" fill="#144857"/>
+    <path d="M-6 2a12 12 0 1 1 12 0l4 18h-20z" fill="#8effe2"/>
+    <path d="M64-14v28" stroke="#62fce2" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>
