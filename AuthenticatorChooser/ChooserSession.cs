@@ -2,6 +2,29 @@ using System.Diagnostics;
 
 namespace AuthenticatorChooser;
 
+internal enum PollStep { Finish, Delay, Yield }
+
+// Each window gets its own observation history. A changed or incomplete list
+// must settle at the normal cadence, even if the original pair comes back.
+internal sealed class PickerStability(ChooserOptions options) {
+    private Picker? previous;
+    private int consecutive;
+    private bool fast = options.FastSignIn;
+
+    public PollStep Observe(Picker? current) {
+        if (current == null || (!options.PreferKey && current.Rows.Length > 2)) return PollStep.Finish;
+        if (current is not { Kind: PickerKind.SignIn, Rows: [Choice.Phone, Choice.Key], Select: not null }) fast = false;
+        if (!current.CanChoose(options)) {
+            previous = null;
+            return PollStep.Delay;
+        }
+        consecutive = current.SameRows(previous) ? consecutive + 1 : 1;
+        previous = current;
+        if (consecutive >= 4) return PollStep.Finish;
+        return fast ? PollStep.Yield : PollStep.Delay;
+    }
+}
+
 // One job per window. Each job owns its cancellation source until its worker exits.
 // Resuming accepts new windows only, even when a previous UIA call is still returning.
 internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActive, Action<Exception> report) : IDisposable {
@@ -91,7 +114,7 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
     }
 
     public async Task<T?> WaitAsync<T>(Func<T?> find, TimeSpan timeout, CancellationToken token,
-        Func<T?, bool>? finished = null) where T : class {
+        Func<T?, PollStep>? observe = null) where T : class {
         long start = Stopwatch.GetTimestamp();
         do {
             Check(token);
@@ -99,8 +122,10 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
             Check(token);
             TimeSpan left = timeout - Stopwatch.GetElapsedTime(start);
             if (left <= TimeSpan.Zero) return null;
-            if (finished?.Invoke(found) ?? (found != null)) return found;
-            await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(100, left.TotalMilliseconds)), token);
+            var step = observe?.Invoke(found) ?? (found == null ? PollStep.Delay : PollStep.Finish);
+            if (step == PollStep.Finish) return found;
+            if (step == PollStep.Yield) await Task.Yield();
+            else await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(100, left.TotalMilliseconds)), token);
         } while (Stopwatch.GetElapsedTime(start) < timeout);
         return null;
     }
@@ -121,22 +146,8 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
     }
 
     public async Task ChooseWhenStableAsync(Func<Picker?> read, ChooserOptions options, TimeSpan timeout, CancellationToken token) {
-        Picker? previous = null;
-        int consecutive = 0;
-
-        bool Finished(Picker? current) {
-            // Null means the original dialog is gone. An incomplete list can still load.
-            if (current == null || (!options.PreferKey && current.Rows.Length > 2)) return true;
-            if (!current.CanChoose(options)) {
-                previous = null;
-                return false;
-            }
-            consecutive = current.SameRows(previous) ? consecutive + 1 : 1;
-            previous = current;
-            return consecutive >= 4; // Three 100 ms polling intervals for late providers.
-        }
-
-        var stable = await WaitAsync(read, timeout, token, Finished);
+        var stability = new PickerStability(options);
+        var stable = await WaitAsync(read, timeout, token, stability.Observe);
         if (stable?.CanChoose(options) == true) Choose(read, options, token, stable);
     }
 

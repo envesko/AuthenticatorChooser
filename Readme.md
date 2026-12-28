@@ -27,14 +27,17 @@ Exit the running copy before changing options. From PowerShell in the installati
 | --- | --- |
 | No options | Only select when exactly one Security key and one new-phone choice are present in a recognized sign-in picker. Leave paired phones, extra providers and unknown alternatives to the user. |
 | `--skip-all-non-security-key-options` | Choose one unambiguous key even alongside a plugin, paired phone or Windows Hello option. If Windows starts on a challenge, open the device list yourself. |
-| `--choose-save-location` | Also select the device in a recognized save-location picker, using the same rules. Combine with the previous option to prefer hardware over other providers. Any Next or confirmation step for registration stays manual. |
-| `--autostart-on-logon` | Create or update an elevated, interactive Task Scheduler task for the account running the app, save both device flags as supplied, and run now. |
+| `--fast-sign-in` | Skip the three 100 ms waits only when the modern sign-in picker is ready with a new phone option first and Security key second. The shorter observation window can miss options that appear later. Hold Shift before opening the picker to choose manually. |
+| `--choose-save-location` | Also select the device in a recognized save-location picker, using the same rules. Combine with `--skip-all-non-security-key-options` to prefer hardware over other providers. Any Next or confirmation step for registration stays manual. |
+| `--autostart-on-logon` | Create or update an elevated, interactive Task Scheduler task for the account running the app, save the supplied chooser flags, and run now. |
 | `--log` or `--log=filename` | Write diagnostics for this run. The default destination is `%TEMP%\AuthenticatorChooser.log`. No picker names, form contents or event log records are logged. |
 
-To prefer hardware at logon on sign-in pickers, run this once as the intended account.
+Fast sign-in still checks the list four times, then reads it again before selection. An incomplete list, a different order or any change during those checks disables fast timing for that picker. Legacy and save-location pickers keep their usual timing. The flag does not change which providers can be skipped.
+
+To prefer hardware and enable fast sign-in at logon, run this once as the intended account. Omit `--fast-sign-in` to restore the usual timing.
 
 ```powershell
-.\AuthenticatorChooser.exe --autostart-on-logon --skip-all-non-security-key-options
+.\AuthenticatorChooser.exe --autostart-on-logon --skip-all-non-security-key-options --fast-sign-in
 ```
 
 The task is named `Envesko AuthenticatorChooser - <user SID>` in the Task Scheduler Library. Disable or remove it there before moving or uninstalling the app. Older upstream startup entries are left alone. Disable them separately to avoid duplicate launches. The old `--autosubmit-pin-length` option has been removed. The remote warning preference is a DWORD named `ShowRemoteDesktopWarning` under `HKCU\Software\Envesko\AuthenticatorChooser`.
@@ -51,6 +54,15 @@ dotnet publish AuthenticatorChooser --no-restore -p:EnableWindowsTargeting=true 
 ```
 
 Use the entire `AuthenticatorChooser/bin/Release/net10.0-windows/<rid>/publish/` directory. The executable is framework-dependent. The tests exercise production logic with synthetic inputs and no Windows UI or account access. Cross-building does not validate Windows behavior. See [upstream decisions and Windows checks](Upstream.md).
+
+### Offline timing check
+
+Compare the two commands below in the same environment. Each reports the median time from dispatch to synthetic selection after three warmups and 15 measured runs per case. The benchmark uses the hardware preference in both modes and verifies five ready reads and one selection. It excludes Windows UI Automation and rendering time.
+
+```powershell
+dotnet run --project Tests -c Release -- --benchmark
+dotnet run --project Tests -c Release -- --benchmark --fast-sign-in
+```
 
 ## License
 

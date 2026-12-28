@@ -2,6 +2,11 @@ using AuthenticatorChooser;
 using static AuthenticatorChooser.Choice;
 using static AuthenticatorChooser.PickerKind;
 
+if (args is ["--benchmark"] or ["--benchmark", ChooserOptions.FastSignInFlag]) {
+    await ChooserBenchmark.RunAsync(new(true, false, FastSignIn: args.Length == 2));
+    return;
+}
+
 var labels = new PickerLabels(["Sign in with your passkey", "Shared"], ["Choose a passkey", "Shared"],
     ["Choose where to save this passkey"], ["Choose where to save your passkey", "Speicherort auswählen"],
     ["Security key", "Sicherheitsschlüssel"], ["iPhone, iPad, or Android device"]);
@@ -32,6 +37,8 @@ Check(labels.Classify("Security key", ["Other provider"]) == Other, "conflicting
 Check(labels.Classify("Wrapper", ["Provider", "Security key"]) == Other, "ambiguous labels");
 Check(labels.Classify("iPhone, iPad, or Android device (paired)", []) == Other, "paired phone");
 Check(new ChooserOptions(true, true).StartupArguments == "--skip-all-non-security-key-options --choose-save-location", "persist only chooser flags");
+Check(new ChooserOptions(false, false, true).StartupArguments == "--fast-sign-in", "fast sign-in alone does not imply other options");
+Check(new ChooserOptions(true, true, true).StartupArguments == "--skip-all-non-security-key-options --choose-save-location --fast-sign-in", "persist fast sign-in with both chooser options");
 
 bool shift = false;
 var failures = new List<Exception>();
@@ -136,6 +143,50 @@ async Task Staged(string description, ChooserOptions options, Picker?[] snapshot
 
 var pair = Model(SignIn, Phone, Key);
 var plugin = Model(SignIn, Phone, Key, Other);
+var fast = prefer with { FastSignIn = true };
+var fastOnly = defaults with { FastSignIn = true };
+var duplicate = Model(SignIn, Phone, Key, Key);
+var reversed = Model(SignIn, Key, Phone);
+
+// Assert the actual polling decisions without relying on wall-clock timing.
+PollStep[] Steps(ChooserOptions options, params Picker[] observations) =>
+    observations.Select(new PickerStability(options).Observe).ToArray();
+Check(Steps(fast, pair, pair, pair, pair) is [PollStep.Yield, PollStep.Yield, PollStep.Yield, PollStep.Finish],
+    "fast sign-in must yield three times and require four matching observations");
+foreach (var normal in new[] { defaults, prefer }) {
+    Check(Steps(normal, pair, pair, pair, pair) is [PollStep.Delay, PollStep.Delay, PollStep.Delay, PollStep.Finish],
+        "normal sign-in keeps all three delays");
+}
+foreach (var other in new[] { legacy, Model(SaveLocation, Phone, Key), plugin, reversed, Model(SignIn, Key),
+    Model(SignIn, Other, Key), duplicate, new Picker(SignIn, []), new Picker(SignIn, [Phone]), pair with { Select = null } }) {
+    Check(Steps(fast with { ChooseSaveLocation = true }, other, pair, pair, pair, pair) is
+        [PollStep.Delay, PollStep.Delay, PollStep.Delay, PollStep.Delay, PollStep.Finish], "unexpected initial rows retain normal timing");
+}
+Check(Steps(fast, pair, pair, duplicate, pair, pair, pair, pair) is
+    [PollStep.Yield, PollStep.Yield, PollStep.Delay, PollStep.Delay, PollStep.Delay, PollStep.Delay, PollStep.Finish],
+    "a transient duplicate permanently disables rapid reads for this picker");
+Check(Steps(fast, pair, plugin, plugin, plugin, plugin) is
+    [PollStep.Yield, PollStep.Delay, PollStep.Delay, PollStep.Delay, PollStep.Finish], "new provider restarts normal settling");
+await Staged("fast sign-in still checks the final snapshot", fastOnly, [pair, pair, pair, pair, pair], "select 1");
+await Staged("fast sign-in does not opt into providers", fastOnly, [pair, pair, plugin]);
+await Staged("duplicate key on final read stops fast selection", fast, [pair, pair, pair, pair, duplicate]);
+await Staged("reordered pair on final read stops fast selection", fast, [pair, pair, pair, pair, reversed]);
+await Staged("fast sign-in never follows a changed dialog", fast, [pair, null]);
+actions.Clear();
+int fastReads = 0;
+await session.RunAsync(1, token => session.ChooseWhenStableAsync(() => {
+    if (++fastReads == 2) _ = session.PauseAsync();
+    return pair;
+}, fast, TimeSpan.FromSeconds(3), token));
+Check(fastReads == 2 && actions.Count == 0 && session.TryResume(), "pause cancels a rapid observation sequence");
+fastReads = 0;
+await session.RunAsync(1, token => session.ChooseWhenStableAsync(() => {
+    if (++fastReads == 5) shift = true;
+    return pair;
+}, fast, TimeSpan.FromSeconds(3), token));
+Check(fastReads == 5 && actions.Count == 0 && failures.Count == 0, "Shift on the final fast read suppresses selection");
+shift = false;
+
 // Windows 11 build 26300 exposes the exact device text inside a single group.
 LabelNode Text(string value) => new("TextBlock", LabelRole.Text, value);
 LabelNode Group(params LabelNode[] children) => new("NamedContainerAutomationPeer", LabelRole.Group, null, children);

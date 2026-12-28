@@ -24,6 +24,9 @@ public class Startup {
     [Option(ChooserOptions.SaveFlag, CommandOptionType.NoValue)]
     public bool ChooseSaveLocation { get; }
 
+    [Option(ChooserOptions.FastSignInFlag, CommandOptionType.NoValue)]
+    public bool FastSignIn { get; }
+
     [Option("--autostart-on-logon", CommandOptionType.NoValue)]
     public bool AutostartOnLogon { get; }
 
@@ -64,7 +67,7 @@ public class Startup {
 
         Logging.initialize(Log.enabled, Log.filename);
         var logger = LogManager.GetCurrentClassLogger();
-        var options = new ChooserOptions(PreferKey, ChooseSaveLocation);
+        var options = new ChooserOptions(PreferKey, ChooseSaveLocation, FastSignIn);
         using var user = WindowsIdentity.GetCurrent();
         string sid = user.User?.Value ?? throw new InvalidOperationException();
         using var instance = new Mutex(true, $@"Local\{ProgramName}_{sid}", out bool first);
@@ -136,6 +139,11 @@ public class Startup {
 
             {ChooserOptions.PreferKeyFlag}
                 Prefer a unique key even with other providers in the picker.
+
+            {ChooserOptions.FastSignInFlag}
+                Check a ready modern phone-then-key sign-in list without the usual
+                delays. Options that appear later may be missed. Hold Shift first
+                to choose manually.
 
             {ChooserOptions.SaveFlag}
                 Also choose the device in recognized save-location lists.
