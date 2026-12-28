@@ -19,10 +19,9 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
     private readonly ChooserSession session = new(ShiftDown, AltTabActive, ex =>
         Logger.Warn("Skipping Windows Security dialog after {0}", ex.GetType().Name));
 
-    public bool Paused {
-        get => session.Paused;
-        set => session.Paused = value;
-    }
+    public bool Paused => session.Paused;
+    public Task PauseAsync() => session.PauseAsync();
+    public bool TryResume() => session.TryResume();
 
     private static Condition Class(string name) => new PropertyCondition(AutomationElement.ClassNameProperty, name);
 
@@ -70,7 +69,7 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         return I18N.Labels.Identify(icon, title, options.ChooseSaveLocation);
     }
 
-    private Picker? ReadPicker(SystemWindow window, AutomationElement? original = null, PickerKind? expected = null) {
+    private Picker? ReadPicker(SystemWindow window, AutomationElement? original = null, PickerKind? expected = null, bool forForeground = false) {
         if (GetBroker(window) is not { } root || (original != null && !Automation.Compare(root, original))) return null;
         var viewer = UniqueChild(root, Viewer);
         var title = viewer?.FindFirst(TreeScope.Children, Text);
@@ -83,6 +82,10 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         if (items.Any(item => item.Current.ControlType != ControlType.ListItem)) return null;
         var rows = items.Select(item => I18N.Labels.Classify(item.Current.Name,
             item.FindAll(TreeScope.Children, Text).Cast<AutomationElement>().Select(label => label.Current.Name).ToArray())).ToArray();
+        if (forForeground) {
+            // Foreground requests need a verified list only. Do not fetch action patterns.
+            return Identify(root, viewer.FindFirst(TreeScope.Children, Text)?.Current.Name) == kind ? new Picker(kind, rows) : null;
+        }
         int key = Picker.UniqueKey(rows);
         if (key < 0) return new Picker(kind, rows);
 
@@ -111,7 +114,7 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
     public void ShowChooser() {
         _ = session.RunAsync(0, token => {
             session.RequestForeground(SystemWindow.FilterToplevelWindows(IsCandidate),
-                window => ReadPicker(window)?.Select != null,
+                window => Picker.CanShow(ReadPicker(window, forForeground: true)),
                 window => {
                     if (!SetForegroundWindow(window.HWnd)) Logger.Debug("Windows declined the foreground request");
                 }, token);

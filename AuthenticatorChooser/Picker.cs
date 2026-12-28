@@ -40,6 +40,8 @@ internal sealed record PickerLabels(
 }
 
 internal sealed record Picker(PickerKind Kind, Choice[] Rows, Action? Select = null, Action? Next = null, Func<bool>? IsKeySelected = null) {
+    public static bool CanShow(Picker? picker) => picker is { Rows.Length: > 0 };
+
     public static int UniqueKey(Choice[] rows) {
         int key = Array.IndexOf(rows, Choice.Key);
         return key == Array.LastIndexOf(rows, Choice.Key) ? key : -1;

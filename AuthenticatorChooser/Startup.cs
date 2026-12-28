@@ -88,13 +88,13 @@ public class Startup {
                 }
                 Application.Run();
             } finally {
-                chooser.Paused = true;
+                _ = chooser.PauseAsync();
                 SystemEvents.SessionEnding -= EndSession;
                 listener.windowOpened -= chooser.OnWindowOpened;
             }
 
             void EndSession(object sender, SessionEndingEventArgs args) {
-                chooser.Paused = true;
+                _ = chooser.PauseAsync();
                 Application.Exit();
             }
             return 0;
@@ -130,6 +130,9 @@ public class Startup {
             Chooses Security key when the only alternative is pairing a new phone.
             Hold Shift before a picker opens to leave it alone. Right-click the tray icon
             to pause, resume, show an open chooser, change remote warnings or exit.
+            While Pausing, current actions can finish. Resume is available once paused.
+            Show open chooser asks Windows to bring one picker forward, even without
+            a key option. It never selects or submits a choice.
 
             {ChooserOptions.PreferKeyFlag}
                 Prefer a unique key even with other providers in the picker.

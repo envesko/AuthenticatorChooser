@@ -16,14 +16,29 @@ internal sealed class ChooserTray : IDisposable {
     private readonly NotifyIcon tray = new();
     private readonly Icon? icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
 
+    private bool closing;
+
     public ChooserTray(WindowsSecurityKeyChooser chooser) {
         var toggle = menu.Items.Add("&Pause");
         var show = menu.Items.Add("&Show open chooser", null, (_, _) => chooser.ShowChooser());
-        toggle.Click += (_, _) => {
-            chooser.Paused = !chooser.Paused;
-            toggle.Text = chooser.Paused ? "&Resume" : "&Pause";
-            show.Enabled = !chooser.Paused;
-            tray.Text = chooser.Paused ? "AuthenticatorChooser (paused)" : "AuthenticatorChooser";
+        toggle.Click += async (_, _) => {
+            if (chooser.Paused) {
+                if (!chooser.TryResume()) return;
+                toggle.Text = "&Pause";
+                show.Enabled = true;
+                tray.Text = "AuthenticatorChooser";
+                return;
+            }
+
+            Task drained = chooser.PauseAsync();
+            toggle.Enabled = show.Enabled = false;
+            toggle.Text = "Pausing...";
+            tray.Text = "AuthenticatorChooser (pausing)";
+            await drained;
+            if (closing) return;
+            toggle.Text = "&Resume";
+            tray.Text = "AuthenticatorChooser (paused)";
+            toggle.Enabled = true;
         };
 
         var warning = new ToolStripMenuItem("Warn in &Remote Desktop") { Checked = ReadWarning() };
@@ -39,7 +54,8 @@ internal sealed class ChooserTray : IDisposable {
         menu.Items.Add(warning);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("E&xit", null, (_, _) => {
-            chooser.Paused = true;
+            closing = true;
+            _ = chooser.PauseAsync();
             Application.ExitThread();
         });
 
@@ -64,6 +80,7 @@ internal sealed class ChooserTray : IDisposable {
     }
 
     public void Dispose() {
+        closing = true;
         tray.Visible = false;
         tray.Dispose();
         menu.Dispose();

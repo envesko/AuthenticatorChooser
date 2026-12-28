@@ -14,10 +14,10 @@ Hold **Shift** before opening a picker to choose manually. Right-click the tray 
 
 | Command | Effect |
 | --- | --- |
-| Pause / Resume | Cancel pending work and leave pickers untouched while paused. Resume starts with new windows. It cannot undo a selection Windows already received. |
-| Show open chooser | Ask Windows once to bring a single recognized picker forward. Windows can decline. Disabled while paused. |
+| Pause / Resume | Pause cancels queued work and blocks new actions immediately. During **Pausing**, an action already in progress can still finish. **Resume** becomes available once the tray says **Paused** and applies to new windows only. |
+| Show open chooser | Ask Windows once to bring a single recognized, populated picker forward, even without a security key option. This command never selects or submits a choice. Windows can decline. Disabled while pausing or paused. |
 | Warn in Remote Desktop | Toggle a per-user startup tip. If Windows redirects passkeys, run the utility on the client where the prompt appears. |
-| Exit | Stop the listener and close the tray app. This leaves any logon task in place. |
+| Exit | Stop the listener and close the tray app, even while pausing. This leaves any logon task in place. |
 
 ## Options
 

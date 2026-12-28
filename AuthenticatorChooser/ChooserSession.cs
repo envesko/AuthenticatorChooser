@@ -7,23 +7,40 @@ namespace AuthenticatorChooser;
 internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActive, Action<Exception> report) : IDisposable {
     private readonly Lock gate = new();
     private readonly Dictionary<nint, CancellationTokenSource> jobs = [];
-    private bool paused;
+    private int inFlight;
+    private TaskCompletionSource? drained;
+    private bool pauseRequested;
     private bool disposed;
 
     public bool Paused {
-        get { lock (gate) return paused; }
-        set {
-            lock (gate) {
-                paused = value;
-                if (paused) CancelJobs();
+        get { lock (gate) return pauseRequested && inFlight == 0; }
+    }
+
+    // Close admission immediately. Only effects already admitted can delay acknowledgement.
+    public Task PauseAsync() {
+        lock (gate) {
+            if (!pauseRequested) {
+                pauseRequested = true;
+                if (inFlight != 0) drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                CancelJobs();
             }
+            return drained?.Task ?? Task.CompletedTask;
+        }
+    }
+
+    public bool TryResume() {
+        lock (gate) {
+            if (disposed || !pauseRequested || inFlight != 0) return false;
+            pauseRequested = false;
+            drained = null;
+            return true;
         }
     }
 
     public async Task RunAsync(nint handle, Func<CancellationToken, Task> work) {
         CancellationTokenSource job;
         lock (gate) {
-            if (disposed || paused || jobs.ContainsKey(handle)) return;
+            if (disposed || pauseRequested || jobs.ContainsKey(handle)) return;
             job = new CancellationTokenSource();
             jobs.Add(handle, job);
         }
@@ -54,6 +71,25 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
         token.ThrowIfCancellationRequested();
     }
 
+    private void Dispatch(CancellationToken token, Action effect) {
+        lock (gate) {
+            if (disposed || pauseRequested || token.IsCancellationRequested) throw new OperationCanceledException(token);
+            inFlight++;
+        }
+
+        try {
+            // Keep the last Shift and cancellation checks after admission. In particular,
+            // do not repeat the foreground lookup after the live key selection query.
+            if (shiftDown()) throw new OperationCanceledException(token);
+            token.ThrowIfCancellationRequested();
+            effect();
+        } finally {
+            lock (gate) {
+                if (--inFlight == 0) drained?.TrySetResult();
+            }
+        }
+    }
+
     public async Task<T?> WaitAsync<T>(Func<T?> find, TimeSpan timeout, CancellationToken token,
         Func<T?, bool>? finished = null) where T : class {
         long start = Stopwatch.GetTimestamp();
@@ -81,7 +117,7 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
         Check(token);
         if (match == null || !verify(match)) return;
         Check(token);
-        show(match);
+        Dispatch(token, () => show(match));
     }
 
     public async Task ChooseWhenStableAsync(Func<Picker?> read, ChooserOptions options, TimeSpan timeout, CancellationToken token) {
@@ -111,7 +147,7 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
         if (read() is not { Select: { } select } picker || !picker.CanChoose(options) ||
             (stable != null && !picker.SameRows(stable))) return;
         Check(token);
-        select();
+        Dispatch(token, select);
 
         // Only the old sign-in picker needs Next. Windows can replace the content
         // or the user can change selection without closing the window.
@@ -119,10 +155,7 @@ internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActi
         Check(token);
         if (read() is { Next: { } next, IsKeySelected: { } isKeySelected } current && current.SameRows(picker)) {
             Check(token);
-            // UIA can stall. Recheck Shift without another foreground lookup.
-            if (!isKeySelected() || shiftDown()) return;
-            token.ThrowIfCancellationRequested();
-            next();
+            if (isKeySelected()) Dispatch(token, next);
         }
     }
 

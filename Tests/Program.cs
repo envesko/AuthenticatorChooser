@@ -39,6 +39,17 @@ using var session = new ChooserSession(() => shift, () => false, failures.Add);
 List<string> actions = [];
 Picker Model(PickerKind kind, params Choice[] rows) => new(kind, rows, () => actions.Add($"select {Picker.UniqueKey(rows)}"), () => actions.Add("next"), () => true);
 
+var noKey = new Picker(SignIn, [Phone, Other]);
+session.RequestForeground([noKey], Picker.CanShow, _ => actions.Add("show"), default);
+Check(actions.SequenceEqual(["show"]), "show a populated picker without a selectable security key");
+actions.Clear();
+Check(!Picker.CanShow(null) && !Picker.CanShow(new Picker(SignIn, [])), "reject unrecognized, missing or ambiguous lists");
+session.RequestForeground([noKey, Model(SignIn, Phone, Key)], Picker.CanShow, _ => actions.Add("show"), default);
+Check(actions.Count == 0, "picker without a key still counts when checking window uniqueness");
+session.RequestForeground([Model(LegacySignIn, Phone, Key)], Picker.CanShow, _ => actions.Add("show"), default);
+Check(actions.SequenceEqual(["show"]), "foreground never selects or submits");
+actions.Clear();
+
 async Task Expect(ChooserOptions options, Picker picker, params string[] expected) {
     actions.Clear();
     await session.RunAsync(1, token => {
@@ -155,23 +166,26 @@ var pending = session.RunAsync(1, async token => {
 });
 await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
 await session.RunAsync(1, _ => throw new Exception("duplicate"));
-session.Paused = true;
+await session.PauseAsync().WaitAsync(TimeSpan.FromSeconds(3));
 await session.RunAsync(2, _ => throw new Exception("paused"));
-session.Paused = false;
+Check(session.Paused && session.TryResume(), "a pending retry does not delay pause");
 await pending.WaitAsync(TimeSpan.FromSeconds(3));
 Check(actions.Count == 0 && failures.Count == 0, "pause cancels retries and resume cannot revive them");
 await Expect(defaults, Model(SignIn, Key, Phone), "select 0");
 
 actions.Clear();
 await session.RunAsync(1, token => {
-    session.Choose(() => legacy with { Select = () => { session.Paused = true; session.Paused = false; } }, defaults, token);
+    session.Choose(() => legacy with { Select = () => {
+        _ = session.PauseAsync();
+        Check(!session.TryResume(), "cannot resume during selection");
+    } }, defaults, token);
     return Task.CompletedTask;
 });
 Check(actions.Count == 0 && failures.Count == 0, "pause between Select and Next");
+Check(session.Paused && session.TryResume(), "resume after selection drains");
 await session.RunAsync(1, token => {
     session.Choose(() => legacy with { IsKeySelected = () => {
-        session.Paused = true;
-        session.Paused = false;
+        Check(session.PauseAsync().IsCompleted && session.TryResume(), "live reads do not delay pause");
         return true;
     } }, defaults, token);
     return Task.CompletedTask;
@@ -180,7 +194,7 @@ Check(actions.SequenceEqual(["select 1"]) && failures.Count == 0, "pause during 
 actions.Clear();
 
 // Two jobs are already live when the first UIA Select call stops returning.
-// Pause must complete and cancel both before Windows returns control to us.
+// Pause must return promptly, but acknowledgement waits for Windows to return.
 var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 var competitor = session.RunAsync(2, async token => {
@@ -200,17 +214,65 @@ var stalled = session.RunAsync(1, token => {
 });
 await selecting.Task.WaitAsync(TimeSpan.FromSeconds(3));
 try {
-    var pause = Task.Run(() => { session.Paused = true; session.Paused = false; });
+    Task? drained = null;
+    var pause = Task.Run(() => { drained = session.PauseAsync(); });
     Check(await Task.WhenAny(pause, Task.Delay(3000)) == pause, "pause blocked by competing UIA action");
     await pause;
-    go.SetResult();
-    await competitor.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(!session.Paused, "tray acknowledged Paused before the stalled action returned");
+    Check(drained is { IsCompleted: false } && !session.TryResume(), "resume blocked while dispatch drains");
+    await session.RunAsync(3, _ => throw new Exception("started while pausing"));
+    release.Set();
+    await drained!.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(session.Paused && session.TryResume(), "resume after the stalled action returns");
 } finally {
     release.Set();
     go.TrySetResult();
 }
-await stalled.WaitAsync(TimeSpan.FromSeconds(3));
+await Task.WhenAll(stalled, competitor).WaitAsync(TimeSpan.FromSeconds(3));
 Check(actions.Count == 0 && failures.Count == 0, "no queued selection or stale Next after resume");
+
+// Pause at the last fast Shift check, after Next has been admitted but before dispatch.
+Action? onFinalShiftCheck = null;
+using (var cancelling = new ChooserSession(() => { onFinalShiftCheck?.Invoke(); return false; }, () => false, failures.Add)) {
+    Task? cancelledDrain = null;
+    await cancelling.RunAsync(1, token => {
+        cancelling.Choose(() => legacy with { IsKeySelected = () => {
+            onFinalShiftCheck = () => {
+                cancelledDrain = cancelling.PauseAsync();
+                Check(!cancelledDrain.IsCompleted, "admitted Next delays acknowledgement");
+            };
+            return true;
+        } }, defaults, token);
+        return Task.CompletedTask;
+    });
+    Check(cancelledDrain is { IsCompletedSuccessfully: true } && actions.SequenceEqual(["select 1"]) &&
+        failures.Count == 0 && cancelling.TryResume(), "cancelled Next releases admission without invoking");
+}
+actions.Clear();
+
+// A foreground call fails while another admitted action is still outstanding.
+var expectedErrors = new List<Exception>();
+using (var nested = new ChooserSession(() => false, () => false, expectedErrors.Add)) {
+    Task? drain = null;
+    await nested.RunAsync(1, token => {
+        nested.Choose(() => legacy with { Next = () => {
+            try {
+                nested.RequestForeground([noKey], Picker.CanShow, _ => {
+                    drain = nested.PauseAsync();
+                    throw new InvalidOperationException("synthetic foreground failure");
+                }, token);
+            } finally {
+                Check(drain is { IsCompleted: false }, "foreground failure cannot finish a pending Next");
+            }
+        } }, defaults, token);
+        return Task.CompletedTask;
+    });
+    Check(expectedErrors is [InvalidOperationException { Message: "synthetic foreground failure" }] &&
+        drain is { IsCompletedSuccessfully: true } && nested.TryResume(), "Next and foreground exceptions release both admissions");
+}
+actions.Clear();
+await Expect(defaults, Model(SignIn, Key, Phone), "select 0");
+actions.Clear();
 
 session.RequestForeground(["unrelated"], _ => false, actions.Add, default);
 session.RequestForeground(["one", "two"], _ => true, actions.Add, default);
