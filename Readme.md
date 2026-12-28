@@ -1,50 +1,99 @@
-# AuthenticatorChooser for Windows 11
+# ![AuthenticatorChooser for Windows 11, an Envesko fork](.github/readme/authenticator-chooser.svg)
 
-Envesko fork of [AuthenticatorChooser](https://github.com/Aldaviva/AuthenticatorChooser), modified for tray controls and device selection only.
+<p align="center">
+  <a href="https://github.com/envesko/AuthenticatorChooser/actions/workflows/dotnet.yml"><img alt="Windows build" src="https://github.com/envesko/AuthenticatorChooser/actions/workflows/dotnet.yml/badge.svg"></a>
+  <a href="https://github.com/envesko/AuthenticatorChooser/releases"><img alt="Release asset downloads" src="https://badgen.net/github/assets-dl/envesko/AuthenticatorChooser/total?label=downloads&amp;labelColor=303841&amp;color=087f76"></a>
+  <a href="https://github.com/envesko/AuthenticatorChooser/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/envesko/AuthenticatorChooser?label=stars&amp;style=flat&amp;labelColor=303841&amp;color=27689b"></a>
+  <a href="https://dotnet.microsoft.com/en-us/download/dotnet/10.0"><img alt=".NET 10 Desktop Runtime" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&amp;logoColor=white&amp;labelColor=303841"></a>
+  <a href="License.txt"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache%202.0-576679?labelColor=303841"></a>
+</p>
 
-When Windows Security offers a choice between pairing a phone and using a **Security key**, this utility picks the key. Plug in your key and complete Windows prompts yourself. The app never reads or submits a PIN, approves registration, or simulates touch. It leaves Windows Hello, other challenge screens and unsupported layouts alone.
+<p align="center">
+  <a href="https://github.com/envesko/AuthenticatorChooser/releases"><strong>Releases</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#start-at-sign-in">Start at sign-in</a> ·
+  <a href="#options">Options</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="Findings.md">Test results</a>
+</p>
 
-## Run
+<p align="center">
+  Originally created by <a href="https://github.com/Aldaviva">Ben Hutchison (Aldaviva)</a>.
+  <a href="https://github.com/Aldaviva/AuthenticatorChooser">Original project</a> ·
+  Fork maintained by <a href="https://envesko.com">Envesko</a>.
+</p>
 
-1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for Windows x64 or arm64, matching the build.
-2. [Build this fork](#build-and-check) or use a trusted build of it. Keep the executable, licenses and notices together in an administrator-protected folder such as `C:\Program Files\AuthenticatorChooser`. The app requests elevation and does not enforce the install location. Anyone able to replace the executable could run code with those privileges.
-3. Exit other copies, run `AuthenticatorChooser.exe` and check the notification area, including hidden icons. The app checks existing windows at startup and listens for new ones.
+## Quick start
 
-Hold **Shift** before opening a picker to choose manually. A provider that appears after the final check can be missed, especially with fast sign-in. If a picker stays open, choose manually or close it and try again.
+Windows 11 still opens the passkey chooser. If it offers only a **Security key** and the option to pair a new phone, AuthenticatorChooser selects the key. You handle consent, PIN entry and touching the key. The app never reads or submits your PIN.
 
-Right-click the tray icon for these commands.
+To choose manually, hold <kbd>Shift</kbd> **before opening the picker** and keep it held until the choices appear.
 
-| Command | Effect |
-| --- | --- |
-| Pause / Resume | Pause cancels queued work and blocks new actions immediately. During **Pausing**, an action already in progress can still finish. **Resume** becomes available once the tray says **Paused** and applies to new windows only. |
-| Show open chooser | Ask Windows once to bring a single recognized, populated picker forward, even without a security key option. This command never selects or submits a choice. Windows can decline. Disabled while pausing or paused. |
-| Warn in Remote Desktop | Toggle a per-user startup tip. If Windows redirects passkeys, run the utility on the client where the prompt appears. |
-| Exit | Stop the listener and close the tray app, even while pausing. This leaves any logon task in place. |
+1. Check [Releases](https://github.com/envesko/AuthenticatorChooser/releases) for a packaged build. If none is available, choose **Code > Download ZIP** on the branch displaying this guide. Extract the ZIP and follow [Build and check](#build-and-check).
+2. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) that matches the build. Keep the whole package together in an administrator-protected folder such as `C:\Program Files\AuthenticatorChooser`.
+3. Exit any other copy, then double-click `AuthenticatorChooser.exe`. Approve the Windows elevation prompt if you trust the build. Look for the tray icon in the notification area, including hidden icons.
+4. Plug in your security key and start a passkey sign-in. If the picker includes a paired phone, Windows Hello or another provider, the default settings leave the choice to you.
 
-## Options
+The app runs with administrator privileges and does not enforce the install location. Anyone who can replace the executable could run code with those privileges.
 
-Exit the running copy before changing options. From PowerShell in the installation folder, run `.\AuthenticatorChooser.exe --help` for a summary.
+## Start at sign-in
 
-| Option | Effect |
-| --- | --- |
-| No options | Only select when exactly one Security key and one new-phone choice are present in a recognized sign-in picker. Leave paired phones, extra providers and unknown alternatives to the user. |
-| `--skip-all-non-security-key-options` | Choose one unambiguous key even alongside a plugin, paired phone or Windows Hello option. If Windows starts on a challenge, open the device list yourself. |
-| `--fast-sign-in` | Shorten the wait for a ready modern sign-in list with a new phone option first and Security key second. The same provider rules still apply. |
-| `--choose-save-location` | Also select the device in a recognized save-location picker, using the same rules. Combine with `--skip-all-non-security-key-options` to prefer hardware over other providers. Any Next or confirmation step for registration stays manual. |
-| `--autostart-on-logon` | Create or update an elevated, interactive Task Scheduler task for the account running the app, save the supplied chooser flags, and run now. |
-| `--log` or `--log=filename` | Write diagnostics for this run. The default destination is `%TEMP%\AuthenticatorChooser.log`. No picker names, form contents or event log records are logged. |
+Exit the app from the tray first. Open PowerShell in the installation folder and run this as the Windows account that should use the app.
 
-To prefer hardware and enable fast sign-in at logon, run this once as the intended account. Omit `--fast-sign-in` to restore the usual timing.
+```powershell
+.\AuthenticatorChooser.exe --autostart-on-logon
+```
+
+This starts the app now and creates or updates an elevated task in Task Scheduler. The task belongs to the account that runs the elevated app and starts 15 seconds after that account signs in. If Windows asks for another account's credentials and you enter them, the task is registered for that other account.
+
+To prefer a security key over other providers and enable fast sign-in, run this instead. A provider that appears after the final check can be missed, especially with fast sign-in.
 
 ```powershell
 .\AuthenticatorChooser.exe --autostart-on-logon --skip-all-non-security-key-options --fast-sign-in
 ```
 
-The task is named `Envesko AuthenticatorChooser - <user SID>` in the Task Scheduler Library. Disable or remove it there before moving or uninstalling the app. Older upstream startup entries are left alone. Disable them separately to avoid duplicate launches. The old `--autosubmit-pin-length` option has been removed. The remote warning preference is a DWORD named `ShowRemoteDesktopWarning` under `HKCU\Software\Envesko\AuthenticatorChooser`.
+- **Change saved options** by exiting and running the command again with the flags you want to keep. Use the first command to restore defaults.
+- **Stop automatic startup** by disabling or deleting `Envesko AuthenticatorChooser - <user SID>` in the Task Scheduler Library. Disable older upstream startup entries separately.
+- **Move or uninstall the app** by removing the task first, then exiting the app. Move or delete only the app files. After a move, register the task again from the new location if needed.
+
+## Options
+
+For a single run, exit the tray app and launch it from PowerShell without `--autostart-on-logon`. For example, use `.\AuthenticatorChooser.exe --fast-sign-in` to try faster selection with the default provider rules.
+
+| Option | What it does |
+| --- | --- |
+| `--fast-sign-in` | Shortens the wait on a ready modern sign-in list with the new-phone option first and Security key second. It does not change which providers can be skipped. |
+| `--skip-all-non-security-key-options` | Selects a unique security key even alongside a plugin, paired phone or Windows Hello. |
+| `--choose-save-location` | Applies the same device preference when Windows asks where to save a passkey. You still handle Next and any registration confirmation. |
+| `--autostart-on-logon` | Saves the supplied chooser flags for [startup at sign-in](#start-at-sign-in) and runs now. |
+| `--log` or `--log=filename` | Writes diagnostics for this run only. The default file is `%TEMP%\AuthenticatorChooser.log`. Picker names, form contents and event log records are excluded. |
+| `--help` | Shows a summary of the available options. |
+
+## Tray controls
+
+Right-click the tray icon to open the menu.
+
+| Command | What to expect |
+| --- | --- |
+| **Pause** | Cancels queued work and blocks new actions immediately. During **Pausing**, an action already in progress can finish. |
+| **Resume** | Available once the tray says **Paused**. Only newly opened pickers are handled. |
+| **Show open chooser** | Asks Windows once to bring a single recognized, populated picker forward, even without a key option. Windows can decline. This never selects or submits a choice and is disabled while pausing or paused. |
+| **Warn in Remote Desktop** | Toggles a startup tip for the current user. |
+| **Exit** | Closes the app even while pausing. The sign-in task stays in place. |
+
+## Troubleshooting
+
+**The picker stays open.** Check the tray icon and make sure the app is running and unpaused. It checks existing windows at startup and listens for new ones. After resuming, close and reopen the picker. If the layout is unfamiliar or the key is ambiguous, choose manually.
+
+**Windows asks for a PIN or Windows Hello first.** Open the device list yourself if Windows offers that choice. AuthenticatorChooser leaves challenge screens alone.
+
+**The prompt appears on the local PC during Remote Desktop.** Run the app where the prompt appears. The warning setting is stored as the `ShowRemoteDesktopWarning` DWORD under `HKCU\Software\Envesko\AuthenticatorChooser`.
+
+**An old shortcut reports an invalid option.** Delete `--autosubmit-pin-length` from the shortcut. This fork no longer supports automatic PIN entry. Run `.\AuthenticatorChooser.exe --help` to check supported flags.
 
 ## Build and check
 
-From the repository root, use the .NET SDK in [global.json](global.json). This pins the SDK-supplied single-file tooling in the [NuGet lock file](AuthenticatorChooser/packages.lock.json).
+From the repository root, use the .NET SDK specified in [global.json](global.json). This keeps the single-file build tooling aligned with the [NuGet lock file](AuthenticatorChooser/packages.lock.json).
 
 ```powershell
 dotnet run --project Tests -c Release
@@ -53,17 +102,28 @@ dotnet publish AuthenticatorChooser --no-restore -p:EnableWindowsTargeting=true 
 dotnet publish AuthenticatorChooser --no-restore -p:EnableWindowsTargeting=true -c Release -r win-arm64
 ```
 
-Use the entire `AuthenticatorChooser/bin/Release/net10.0-windows/<rid>/publish/` directory. The executable requires the matching Desktop Runtime. See the [verification findings](Findings.md) for live and simulated results and [upstream decisions](Upstream.md) for recognition rules and remaining Windows checks.
+Copy the entire `AuthenticatorChooser/bin/Release/net10.0-windows/<rid>/publish/` folder for the build target you need, `win-x64` or `win-arm64`. Both require the matching Desktop Runtime.
 
-### Offline timing check
+The [verification findings](Findings.md) cover 131 offline checks at `f983c92` and a separate live check on Windows 11 build 26300. The live check confirmed automatic key selection only. See [upstream decisions](Upstream.md) for recognition rules and remaining Windows checks.
 
-Compare the two commands below in the same environment. Each reports the median time from dispatch to synthetic selection after three warmups and 15 measured runs per case. The cases cover a ready picker and a 25 ms delay in the viewer, title or key row. The benchmark uses the hardware preference in both modes and verifies five ready reads and one selection. It excludes localization, Windows UI Automation and rendering time.
+<details>
+<summary>Compare offline timing</summary>
+
+Run both commands in the same environment.
 
 ```powershell
 dotnet run --project Tests -c Release -- --benchmark
 dotnet run --project Tests -c Release -- --benchmark --fast-sign-in
 ```
 
-## License
+Each case reports median time from dispatch to simulated selection after three warmups and 15 measured runs. Both modes prefer hardware and require five ready reads and one selection. Cases include a ready picker and a 25 ms delay in the viewer, title or key row. Timings exclude localization, Windows UI Automation and rendering.
 
-[Apache License 2.0](License.txt). Retain [NOTICE.txt](NOTICE.txt) and the [LGPL 2.1 text](ThirdParty/LGPL-2.1.txt) with the executable. To relink with a modified mwinapi, replace its package reference in the project with a reference to your compatible build, restore without locked mode to regenerate the lock file and rebuild. Keep corresponding sources available with any redistribution.
+</details>
+
+## License and credits
+
+[Original AuthenticatorChooser](https://github.com/Aldaviva/AuthenticatorChooser) · Copyright © 2026 Ben Hutchison. Envesko modified this fork for tray controls and device selection.
+
+Keep the [Apache License 2.0](License.txt), [notices](NOTICE.txt) and [LGPL 2.1 text](ThirdParty/LGPL-2.1.txt) with the executable. Make corresponding sources available with any redistribution.
+
+To relink with a modified mwinapi, replace its package reference in the project with a reference to your compatible build. Restore without locked mode to regenerate the lock file and rebuild.
