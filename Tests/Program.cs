@@ -35,7 +35,7 @@ Check(new ChooserOptions(true, true).StartupArguments == "--skip-all-non-securit
 
 bool shift = false;
 var failures = new List<Exception>();
-using var session = new ChooserSession(() => shift, failures.Add);
+using var session = new ChooserSession(() => shift, () => false, failures.Add);
 List<string> actions = [];
 Picker Model(PickerKind kind, params Choice[] rows) => new(kind, rows, () => actions.Add($"select {Picker.UniqueKey(rows)}"), () => actions.Add("next"), () => true);
 
@@ -95,6 +95,16 @@ await session.RunAsync(1, token => {
 });
 Check(actions.Count == 0, "Shift between Select and Next");
 shift = false;
+await session.RunAsync(1, token => {
+    session.Choose(() => legacy with { IsKeySelected = () => {
+        shift = true;
+        return true;
+    } }, defaults, token);
+    return Task.CompletedTask;
+});
+Check(actions.SequenceEqual(["select 1"]) && failures.Count == 0, "Shift during live selection check must suppress Next");
+shift = false;
+actions.Clear();
 
 int attempts = 0;
 await session.RunAsync(1, async token => {

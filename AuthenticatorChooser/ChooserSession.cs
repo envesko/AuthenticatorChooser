@@ -4,7 +4,7 @@ namespace AuthenticatorChooser;
 
 // One job per window. Each job owns its cancellation source until its worker exits.
 // Resuming accepts new windows only, even when a previous UIA call is still returning.
-internal sealed class ChooserSession(Func<bool> bypass, Action<Exception> report) : IDisposable {
+internal sealed class ChooserSession(Func<bool> shiftDown, Func<bool> altTabActive, Action<Exception> report) : IDisposable {
     private readonly Lock gate = new();
     private readonly Dictionary<nint, CancellationTokenSource> jobs = [];
     private bool paused;
@@ -49,7 +49,7 @@ internal sealed class ChooserSession(Func<bool> bypass, Action<Exception> report
 
     private void Check(CancellationToken token) {
         token.ThrowIfCancellationRequested();
-        if (bypass()) throw new OperationCanceledException(token);
+        if (shiftDown() || altTabActive()) throw new OperationCanceledException(token);
         // Pause can cancel the job while the foreground or Shift check is in progress.
         token.ThrowIfCancellationRequested();
     }
@@ -119,8 +119,8 @@ internal sealed class ChooserSession(Func<bool> bypass, Action<Exception> report
         Check(token);
         if (read() is { Next: { } next, IsKeySelected: { } isKeySelected } current && current.SameRows(picker)) {
             Check(token);
-            // Query the live selection last, even if a foreground check took time.
-            if (!isKeySelected()) return;
+            // UIA can stall. Recheck Shift without another foreground lookup.
+            if (!isKeySelected() || shiftDown()) return;
             token.ThrowIfCancellationRequested();
             next();
         }

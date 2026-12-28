@@ -16,7 +16,7 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
         new PropertyCondition(AutomationElement.AutomationIdProperty, "OkButton"),
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
 
-    private readonly ChooserSession session = new(Bypass, ex =>
+    private readonly ChooserSession session = new(ShiftDown, AltTabActive, ex =>
         Logger.Warn("Skipping Windows Security dialog after {0}", ex.GetType().Name));
 
     public bool Paused {
@@ -26,8 +26,8 @@ internal sealed partial class WindowsSecurityKeyChooser(ChooserOptions options) 
 
     private static Condition Class(string name) => new PropertyCondition(AutomationElement.ClassNameProperty, name);
 
-    private static bool Bypass() => GetAsyncKeyState(0x10) < 0 || // VK_SHIFT, including either physical Shift key
-        SystemWindow.ForegroundWindow?.ClassName == "XamlExplorerHostIslandWindow";
+    private static bool ShiftDown() => GetAsyncKeyState(0x10) < 0; // VK_SHIFT, either physical Shift key
+    private static bool AltTabActive() => SystemWindow.ForegroundWindow?.ClassName == "XamlExplorerHostIslandWindow";
 
     public static bool IsCandidate(SystemWindow window) => window.ClassName == "Credential Dialog Xaml Host";
 
